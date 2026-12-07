@@ -1,0 +1,67 @@
+name: Build Sleepless
+
+on:
+  push:
+    paths-ignore:
+      - "**/*.md"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout GoldHEN Plugin SDK
+        uses: actions/checkout@v4
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_SDK
+          path: deps/GoldHEN_SDK
+
+      - name: Install LLVM, Clang and LLD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm lld clang
+
+      - name: Set variables
+        run: |
+          echo "OO_PS4_TOOLCHAIN=$GITHUB_WORKSPACE/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
+          echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/deps/GoldHEN_SDK" >> $GITHUB_ENV
+          echo "SHORT_SHA=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
+
+      - name: Download OpenOrbis toolchain
+        run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz | tar xz -C ./
+
+      - name: Build GoldHEN Plugin SDK
+        run: make -C "$GOLDHEN_SDK"
+
+      - name: Build tracker plugin
+        run: make -C plugin
+
+      - name: Prepare package files
+        run: |
+          mkdir -p app/assets/plugin app/sce_sys/about
+          cp plugin/bin/sleepless_tracker.prx app/assets/plugin/
+          python3 tools/make_icon.py app/sce_sys/icon0.png
+          # Standard homebrew right.sprx, taken from Apollo Save Tool at a fixed commit.
+          curl -sSfL https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_sys/about/right.sprx -o app/sce_sys/about/right.sprx
+
+      - name: Build app package
+        run: |
+          make -C app
+          mkdir -p out
+          cp app/IV0000-SLPL00001_00-SLEEPLESS0000000.pkg "out/Sleepless-test-${SHORT_SHA}.pkg"
+          cp plugin/bin/sleepless_tracker.prx out/
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sleepless-test-${{ env.SHORT_SHA }}
+          path: out/*
+          if-no-files-found: error

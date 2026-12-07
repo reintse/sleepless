@@ -1,0 +1,21 @@
+# Build output
+build/
+bin/
+out/
+*.o
+*.elf
+*.oelf
+*.prx
+*.pkg
+eboot.bin
+pkg.gp4
+
+# Generated during the build
+app/sce_sys/param.sfo
+app/sce_sys/icon0.png
+app/sce_sys/about/right.sprx
+app/assets/plugin/
+
+# Local toolchains and SDKs
+OpenOrbis/
+deps/

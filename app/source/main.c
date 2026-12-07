@@ -1,0 +1,570 @@
+// Sleepless test build 0.01
+//
+// This first build has no screen of its own. When you open it, it:
+//   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
+//   2. copies diagnostic files to a USB drive, if one is plugged in,
+//   3. reports what happened with PS4 notifications and a report.txt.
+// Then it waits; close it with the PS button.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <ctype.h>
+#include <time.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <orbis/libkernel.h>
+
+#define SL_VERSION      "0.01 (test)"
+#define SL_DIR          "/data/sleepless"
+#define SL_BACKUP_DIR   SL_DIR "/backup"
+#define GH_DIR          "/data/GoldHEN"
+#define GH_PLUGIN_DIR   GH_DIR "/plugins"
+#define GH_INI          GH_DIR "/plugins.ini"
+#define PRX_NAME        "sleepless_tracker.prx"
+#define PRX_SRC         "/app0/assets/plugin/" PRX_NAME
+#define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
+#define INI_LINE        PRX_DST
+#define DIAG_NAME       "Sleepless-diagnostics"
+
+// ---------------------------------------------------------------------------
+// GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
+// Syscall 500 is GoldHEN's command syscall; command 2 grants this app
+// full file system access so it can read system folders and write plugins.
+
+struct jailbreak_backup
+{
+    uint32_t cr_uid;
+    uint32_t cr_ruid;
+    uint32_t cr_rgid;
+    uint32_t cr_groups;
+    uint64_t cr_paid;
+    uint64_t cr_caps[2];
+    void *cr_prison;
+    void *fd_cdir;
+    void *fd_jdir;
+    void *fd_rdir;
+};
+
+int sl_syscall(int num, ...);
+__asm__(
+    ".att_syntax prefix\n"
+    ".globl sl_syscall\n"
+    "sl_syscall:\n"
+    "  movq $0, %rax\n"
+    "  movq %rcx, %r10\n"
+    "  syscall\n"
+    "  jb sl_syscall_err\n"
+    "  retq\n"
+    "sl_syscall_err:\n"
+    "  pushq %rax\n"
+    "  callq __error\n"
+    "  popq %rcx\n"
+    "  movl %ecx, 0(%rax)\n"
+    "  movq $0xFFFFFFFFFFFFFFFF, %rax\n"
+    "  movq $0xFFFFFFFFFFFFFFFF, %rdx\n"
+    "  retq\n");
+
+#define GOLDHEN_SDK_CMD_VERSION   0
+#define GOLDHEN_SDK_CMD_JAILBREAK 2
+
+// ---------------------------------------------------------------------------
+// Report: everything that happens is written here and, at the end, to USB.
+
+static char g_report[64 * 1024];
+static size_t g_report_len = 0;
+
+static void report(const char *fmt, ...)
+{
+    if (g_report_len >= sizeof(g_report) - 1)
+        return;
+    va_list args;
+    va_start(args, fmt);
+    int n = vsnprintf(g_report + g_report_len, sizeof(g_report) - g_report_len, fmt, args);
+    va_end(args);
+    if (n > 0)
+        g_report_len += (size_t)n;
+    if (g_report_len > sizeof(g_report) - 1)
+        g_report_len = sizeof(g_report) - 1;
+}
+
+static void notify(const char *fmt, ...)
+{
+    OrbisNotificationRequest req;
+    memset(&req, 0, sizeof(req));
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(req.message, sizeof(req.message), fmt, args);
+    va_end(args);
+    req.type = NotificationRequest;
+    req.unk3 = 0;
+    req.useIconImageUri = 1;
+    req.targetId = -1;
+    strcpy(req.iconUri, "cxml://psnotification/tex_icon_system");
+    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Small file helpers.
+
+static int is_dir(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static int file_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static long long file_size(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return -1;
+    return (long long)st.st_size;
+}
+
+static void make_dir(const char *path)
+{
+    sceKernelMkdir(path, 0777);
+}
+
+// Makes every folder in a path, like mkdir -p.
+static void make_dirs(const char *path)
+{
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++)
+    {
+        if (*p == '/')
+        {
+            *p = '\0';
+            make_dir(tmp);
+            *p = '/';
+        }
+    }
+    make_dir(tmp);
+}
+
+// Copies one file. Returns bytes copied, or -1 on failure.
+static long long copy_file(const char *src, const char *dst, long long max_bytes)
+{
+    long long size = file_size(src);
+    if (size < 0)
+        return -1;
+    if (max_bytes > 0 && size > max_bytes)
+    {
+        report("  skipped (too big, %lld bytes): %s\n", size, src);
+        return -1;
+    }
+    FILE *in = fopen(src, "rb");
+    if (!in)
+        return -1;
+    FILE *out = fopen(dst, "wb");
+    if (!out)
+    {
+        fclose(in);
+        return -1;
+    }
+    static char buf[256 * 1024];
+    long long total = 0;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+    {
+        if (fwrite(buf, 1, n, out) != n)
+        {
+            total = -1;
+            break;
+        }
+        total += (long long)n;
+    }
+    fclose(in);
+    fclose(out);
+    return total;
+}
+
+static char *read_text(const char *path, size_t *len_out)
+{
+    long long size = file_size(path);
+    if (size < 0 || size > 1024 * 1024)
+        return NULL;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    char *buf = malloc((size_t)size + 1);
+    if (!buf)
+    {
+        fclose(f);
+        return NULL;
+    }
+    size_t n = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    buf[n] = '\0';
+    if (len_out)
+        *len_out = n;
+    return buf;
+}
+
+static int write_text(const char *path, const char *text, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return -1;
+    size_t n = fwrite(text, 1, len, f);
+    fclose(f);
+    return n == len ? 0 : -1;
+}
+
+static int ends_with(const char *s, const char *suffix)
+{
+    size_t a = strlen(s), b = strlen(suffix);
+    return a >= b && strcasecmp(s + a - b, suffix) == 0;
+}
+
+static int contains_nocase(const char *s, const char *needle)
+{
+    size_t n = strlen(needle);
+    for (; *s; s++)
+        if (strncasecmp(s, needle, n) == 0)
+            return 1;
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Step 1: install the tracker plugin.
+
+static int install_plugin(void)
+{
+    report("\n== Plugin install ==\n");
+    if (!file_exists(PRX_SRC))
+    {
+        report("  ERROR: plugin missing from the package: %s\n", PRX_SRC);
+        return -1;
+    }
+    make_dirs(GH_PLUGIN_DIR);
+    make_dirs(SL_BACKUP_DIR);
+
+    long long n = copy_file(PRX_SRC, PRX_DST, 0);
+    if (n < 0)
+    {
+        report("  ERROR: could not copy plugin to %s\n", PRX_DST);
+        return -1;
+    }
+    report("  copied plugin (%lld bytes) to %s\n", n, PRX_DST);
+
+    size_t len = 0;
+    char *ini = read_text(GH_INI, &len);
+    if (ini)
+    {
+        // Back up the original once, before Sleepless ever changed it.
+        const char *bak = SL_BACKUP_DIR "/plugins.ini.original";
+        if (!file_exists(bak))
+        {
+            write_text(bak, ini, len);
+            report("  backed up plugins.ini to %s\n", bak);
+        }
+    }
+    else
+    {
+        report("  plugins.ini did not exist, creating it\n");
+    }
+
+    if (ini && strstr(ini, INI_LINE))
+    {
+        report("  plugins.ini already loads the tracker\n");
+        free(ini);
+        return 0;
+    }
+
+    // Add the tracker under [default] so it loads for every game.
+    size_t cap = len + 256;
+    char *out = malloc(cap);
+    if (!out)
+    {
+        free(ini);
+        return -1;
+    }
+    size_t o = 0;
+    char *sect = ini ? strstr(ini, "[default]") : NULL;
+    if (sect)
+    {
+        char *eol = strchr(sect, '\n');
+        size_t head = eol ? (size_t)(eol - ini) + 1 : len;
+        memcpy(out, ini, head);
+        o = head;
+        if (!eol)
+            out[o++] = '\n';
+        o += (size_t)snprintf(out + o, cap - o, "%s\n", INI_LINE);
+        memcpy(out + o, ini + head, len - head);
+        o += len - head;
+    }
+    else
+    {
+        if (ini && len)
+        {
+            memcpy(out, ini, len);
+            o = len;
+            if (out[o - 1] != '\n')
+                out[o++] = '\n';
+        }
+        o += (size_t)snprintf(out + o, cap - o, "\n[default]\n%s\n", INI_LINE);
+    }
+
+    int ok = write_text(GH_INI, out, o);
+    report(ok == 0 ? "  added the tracker to plugins.ini under [default]\n"
+                   : "  ERROR: could not write plugins.ini\n");
+    free(out);
+    free(ini);
+    return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Step 2: diagnostics. Lists folders and copies only the files needed to
+// build the real app: system databases, trophy data, RetroArch play logs,
+// GoldHEN plugin config and the tracker's own log.
+
+static FILE *g_list = NULL;
+static int g_list_entries = 0;
+
+static void list_tree(const char *path, int depth, int max_depth)
+{
+    if (!g_list || g_list_entries > 20000)
+        return;
+    DIR *d = opendir(path);
+    if (!d)
+    {
+        fprintf(g_list, "%*s[cannot open] %s\n", depth * 2, "", path);
+        return;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        char child[768];
+        snprintf(child, sizeof(child), "%s/%s", path, e->d_name);
+        g_list_entries++;
+        if (is_dir(child))
+        {
+            fprintf(g_list, "%*s%s/\n", depth * 2, "", e->d_name);
+            if (depth + 1 < max_depth)
+                list_tree(child, depth + 1, max_depth);
+        }
+        else
+        {
+            fprintf(g_list, "%*s%s  (%lld bytes)\n", depth * 2, "", e->d_name, file_size(child));
+        }
+    }
+    closedir(d);
+}
+
+static void list_section(const char *title, const char *path, int max_depth)
+{
+    if (!g_list)
+        return;
+    fprintf(g_list, "\n### %s: %s\n", title, path);
+    list_tree(path, 0, max_depth);
+}
+
+// Copies files from src (and folders below it) whose names end with one of the
+// given extensions. ext_list is a NULL-terminated array; NULL copies everything.
+static int copy_matching(const char *src, const char *dst, const char **ext_list, int depth, int max_depth, long long max_bytes)
+{
+    DIR *d = opendir(src);
+    if (!d)
+        return 0;
+    int copied = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        char from[768], to[768];
+        snprintf(from, sizeof(from), "%s/%s", src, e->d_name);
+        snprintf(to, sizeof(to), "%s/%s", dst, e->d_name);
+        if (is_dir(from))
+        {
+            if (depth + 1 < max_depth)
+                copied += copy_matching(from, to, ext_list, depth + 1, max_depth, max_bytes);
+            continue;
+        }
+        int match = ext_list == NULL;
+        for (int i = 0; ext_list && ext_list[i]; i++)
+            if (ends_with(e->d_name, ext_list[i]))
+                match = 1;
+        if (!match)
+            continue;
+        make_dirs(dst);
+        long long n = copy_file(from, to, max_bytes);
+        if (n >= 0)
+        {
+            report("  copied %s (%lld bytes)\n", from, n);
+            copied++;
+        }
+    }
+    closedir(d);
+    return copied;
+}
+
+static const char *find_usb(char *out, size_t out_len)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        char root[32], test[96];
+        snprintf(root, sizeof(root), "/mnt/usb%d", i);
+        if (!is_dir(root))
+            continue;
+        snprintf(test, sizeof(test), "%s/.sleepless_write_test", root);
+        FILE *f = fopen(test, "w");
+        if (!f)
+            continue;
+        fclose(f);
+        unlink(test);
+        snprintf(out, out_len, "%s", root);
+        return out;
+    }
+    return NULL;
+}
+
+static int diagnostics(const char *usb)
+{
+    char base[256], dst[384];
+    time_t now = time(NULL);
+    struct tm *t = gmtime(&now);
+    snprintf(base, sizeof(base), "%s/" DIAG_NAME "/%04d%02d%02d-%02d%02d%02d", usb,
+             t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+    make_dirs(base);
+    report("\n== Diagnostics ==\n  saving to %s\n", base);
+
+    snprintf(dst, sizeof(dst), "%s/folders.txt", base);
+    g_list = fopen(dst, "w");
+    g_list_entries = 0;
+
+    const char *db[] = {".db", NULL};
+    const char *ini[] = {".ini", ".txt", NULL};
+    const char *ra[] = {".lrtl", ".lpl", NULL};
+
+    // Installed games and the system's app database.
+    list_section("Installed apps (internal)", "/user/app", 1);
+    list_section("Installed apps (external)", "/mnt/ext0/user/app", 1);
+    list_section("Patches (internal)", "/user/patch", 1);
+    list_section("Add-ons (internal)", "/user/addcont", 2);
+    list_section("App metadata", "/user/appmeta", 2);
+    list_section("System app database folder", "/system_data/priv/mms", 1);
+    snprintf(dst, sizeof(dst), "%s/system_mms", base);
+    report("\n  system databases:\n");
+    copy_matching("/system_data/priv/mms", dst, db, 0, 1, 200LL * 1024 * 1024);
+
+    // Users: trophy data and save folders (folder names only for saves).
+    list_section("Users", "/user/home", 4);
+    DIR *home = opendir("/user/home");
+    if (home)
+    {
+        struct dirent *e;
+        report("\n  trophy databases:\n");
+        while ((e = readdir(home)) != NULL)
+        {
+            if (e->d_name[0] == '.')
+                continue;
+            char src[384];
+            snprintf(src, sizeof(src), "/user/home/%s/trophy", e->d_name);
+            snprintf(dst, sizeof(dst), "%s/users/%s/trophy", base, e->d_name);
+            copy_matching(src, dst, db, 0, 3, 100LL * 1024 * 1024);
+        }
+        closedir(home);
+    }
+
+    // RetroArch: look for any folder in /data with "retroarch" in its name.
+    report("\n  RetroArch:\n");
+    DIR *data = opendir("/data");
+    if (data)
+    {
+        struct dirent *e;
+        while ((e = readdir(data)) != NULL)
+        {
+            if (!contains_nocase(e->d_name, "retroarch"))
+                continue;
+            char src[384];
+            snprintf(src, sizeof(src), "/data/%s", e->d_name);
+            list_section("RetroArch", src, 4);
+            snprintf(dst, sizeof(dst), "%s/retroarch/%s", base, e->d_name);
+            int n = copy_matching(src, dst, ra, 0, 5, 20LL * 1024 * 1024);
+            report("  %d play log files from %s\n", n, src);
+        }
+        closedir(data);
+    }
+    list_section("Top of /data", "/data", 1);
+
+    // GoldHEN config and the tracker's own files.
+    list_section("GoldHEN", GH_DIR, 2);
+    snprintf(dst, sizeof(dst), "%s/goldhen", base);
+    report("\n  GoldHEN config:\n");
+    copy_matching(GH_DIR, dst, ini, 0, 1, 1024 * 1024);
+    snprintf(dst, sizeof(dst), "%s/sleepless", base);
+    report("\n  tracker files:\n");
+    copy_matching(SL_DIR, dst, NULL, 0, 3, 50LL * 1024 * 1024);
+
+    if (g_list)
+    {
+        fclose(g_list);
+        g_list = NULL;
+    }
+
+    snprintf(dst, sizeof(dst), "%s/report.txt", base);
+    write_text(dst, g_report, g_report_len);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+
+int main(void)
+{
+    report("Sleepless %s\n", SL_VERSION);
+    notify("Sleepless test %s is starting", SL_VERSION);
+
+    uint32_t gh_ver = (uint32_t)sl_syscall(500, GOLDHEN_SDK_CMD_VERSION, NULL);
+    report("GoldHEN SDK version: 0x%08x\n", gh_ver);
+
+    struct jailbreak_backup jb;
+    memset(&jb, 0, sizeof(jb));
+    int jb_ret = sl_syscall(500, GOLDHEN_SDK_CMD_JAILBREAK, &jb);
+    report("Full file access: %s (%d)\n", jb_ret == 0 ? "yes" : "NO", jb_ret);
+    if (jb_ret != 0)
+    {
+        notify("Sleepless could not get file access from GoldHEN (error %d). Is GoldHEN running?", jb_ret);
+    }
+
+    make_dirs(SL_DIR);
+    int plug = install_plugin();
+    if (plug == 0)
+        notify("Tracker installed. It starts with the next game you open.");
+    else
+        notify("Tracker install failed. Details are in the USB report.");
+
+    char usb[32];
+    if (find_usb(usb, sizeof(usb)))
+    {
+        notify("Copying diagnostics to the USB drive...");
+        diagnostics(usb);
+        notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close Sleepless now.");
+    }
+    else
+    {
+        report("\nNo writable USB drive found. Diagnostics skipped.\n");
+        write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
+        notify("No USB drive found, so no diagnostics were saved. Plug one in and open Sleepless again.");
+    }
+    write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
+
+    // No screen yet: stay open quietly until closed with the PS button.
+    for (;;)
+        sceKernelUsleep(1000000);
+    return 0;
+}
