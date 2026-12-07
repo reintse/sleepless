@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Sleepless home screen icon (512x512 PNG) with no extra packages.
+"""Draws the sleepless home screen icon (512x512 PNG) with no extra packages.
 
 Usage: python3 tools/make_icon.py app/sce_sys/icon0.png
 """
@@ -24,7 +24,7 @@ def rounded_rect(px, x0, y0, x1, y1, r, color):
 
 def main(path):
     px = [[BG] * W for _ in range(H)]
-    # Three rounded towers, the Sleepless logo, standing on a common baseline.
+    # Three rounded towers, the sleepless logo, standing on a common baseline.
     base = 396
     rounded_rect(px, 136, 236, 196, base, 22, DARK)
     rounded_rect(px, 226, 116, 286, base, 22, LIGHT)

@@ -1,4 +1,4 @@
-// Sleepless tracker: a GoldHEN plugin that records when games start and stop.
+// sleepless tracker: a GoldHEN plugin that records when games start and stop.
 //
 // GoldHEN loads this plugin into every game listed under [default] in
 // /data/GoldHEN/plugins.ini. For each game it:
@@ -8,7 +8,7 @@
 //      or the console loses power),
 //   3. appends an END line if GoldHEN unloads the plugin cleanly.
 //
-// The Sleepless app reads these files and turns them into sessions.
+// The sleepless app reads these files and turns them into sessions.
 
 #include <Common.h>
 #include <stdbool.h>
@@ -22,7 +22,7 @@
 #define SL_DIR        "/data/sleepless"
 #define SL_LOG        SL_DIR "/sessions.log"
 #define SL_LIVE_DIR   SL_DIR "/live"
-#define SL_SELF_TITLE "SLPL00001"   // the Sleepless app itself is never tracked
+#define SL_SELF_TITLE "SLPL00001"   // the sleepless app itself is never tracked
 #define SL_BEAT_SEC   30
 
 // Test builds show a notification when tracking starts, so you can see it works.
@@ -31,8 +31,8 @@
 #endif
 
 attr_public const char *g_pluginName    = "sleepless_tracker";
-attr_public const char *g_pluginDesc    = "Sleepless playtime tracker";
-attr_public const char *g_pluginAuth    = "Sleepless";
+attr_public const char *g_pluginDesc    = "sleepless playtime tracker";
+attr_public const char *g_pluginAuth    = "sleepless";
 attr_public uint32_t    g_pluginVersion = 0x00000001; // 0.01
 
 static struct proc_info g_proc;
@@ -137,7 +137,7 @@ int32_t attr_public plugin_load(int32_t argc, const char *argv[])
 
 #if SL_TEST_NOTIFY
     char msg[128];
-    snprintf(msg, sizeof(msg), "Sleepless is tracking %s", g_proc.titleid);
+    snprintf(msg, sizeof(msg), "sleepless is tracking %s", g_proc.titleid);
     notify(msg);
 #endif
     return 0;

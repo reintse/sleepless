@@ -1,4 +1,4 @@
-# Builds the Sleepless tracker plugin (sleepless_tracker.prx).
+# Builds the sleepless tracker plugin (sleepless_tracker.prx).
 # Based on GoldHEN's plugin_template Makefile.
 # Needs: OO_PS4_TOOLCHAIN (OpenOrbis toolchain) and GOLDHEN_SDK (built GoldHEN Plugin SDK).
 

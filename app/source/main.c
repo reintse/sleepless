@@ -1,4 +1,4 @@
-// Sleepless test build 0.01
+// sleepless test build 0.01
 //
 // This first build has no screen of its own. When you open it, it:
 //   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
@@ -29,7 +29,7 @@
 #define PRX_SRC         "/app0/assets/misc/" PRX_NAME
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
-#define DIAG_NAME       "Sleepless-diagnostics"
+#define DIAG_NAME       "sleepless-diagnostics"
 
 // ---------------------------------------------------------------------------
 // GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
@@ -263,7 +263,7 @@ static int install_plugin(void)
     char *ini = read_text(GH_INI, &len);
     if (ini)
     {
-        // Back up the original once, before Sleepless ever changed it.
+        // Back up the original once, before sleepless ever changed it.
         const char *bak = SL_BACKUP_DIR "/plugins.ini.original";
         if (!file_exists(bak))
         {
@@ -526,8 +526,8 @@ static int diagnostics(const char *usb)
 
 int main(void)
 {
-    report("Sleepless %s\n", SL_VERSION);
-    notify("Sleepless test %s is starting", SL_VERSION);
+    report("sleepless %s\n", SL_VERSION);
+    notify("sleepless test %s is starting", SL_VERSION);
 
     uint32_t gh_ver = (uint32_t)sl_syscall(500, GOLDHEN_SDK_CMD_VERSION, NULL);
     report("GoldHEN SDK version: 0x%08x\n", gh_ver);
@@ -538,7 +538,7 @@ int main(void)
     report("Full file access: %s (%d)\n", jb_ret == 0 ? "yes" : "NO", jb_ret);
     if (jb_ret != 0)
     {
-        notify("Sleepless could not get file access from GoldHEN (error %d). Is GoldHEN running?", jb_ret);
+        notify("sleepless could not get file access from GoldHEN (error %d). Is GoldHEN running?", jb_ret);
     }
 
     make_dirs(SL_DIR);
@@ -553,13 +553,13 @@ int main(void)
     {
         notify("Copying diagnostics to the USB drive...");
         diagnostics(usb);
-        notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close Sleepless now.");
+        notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close sleepless now.");
     }
     else
     {
         report("\nNo writable USB drive found. Diagnostics skipped.\n");
         write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
-        notify("No USB drive found, so no diagnostics were saved. Plug one in and open Sleepless again.");
+        notify("No USB drive found, so no diagnostics were saved. Plug one in and open sleepless again.");
     }
     write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
 
