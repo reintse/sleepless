@@ -35,8 +35,9 @@ jobs:
           echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/deps/GoldHEN_SDK" >> $GITHUB_ENV
           echo "SHORT_SHA=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
 
+      # Pinned to the toolchain release Apollo Save Tool builds its .pkg with.
       - name: Download OpenOrbis toolchain
-        run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz | tar xz -C ./
+        run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/download/0.0.1.416/toolchain.tar.gz | tar xz -C ./
 
       - name: Build GoldHEN Plugin SDK
         run: make -C "$GOLDHEN_SDK"
@@ -58,6 +59,10 @@ jobs:
           mkdir -p out
           cp app/IV0000-SLPL00001_00-SLEEPLESS0000000.pkg "out/Sleepless-test-${SHORT_SHA}.pkg"
           cp plugin/bin/sleepless_tracker.prx out/
+
+      - name: Show package layout on failure
+        if: failure()
+        run: cat app/pkg.gp4 || true
 
       - name: Upload build
         uses: actions/upload-artifact@v4
