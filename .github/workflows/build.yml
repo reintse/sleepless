@@ -52,6 +52,12 @@ jobs:
           python3 tools/make_icon.py app/sce_sys/icon0.png
           # Standard homebrew right.sprx, taken from Apollo Save Tool at a fixed commit.
           curl -sSfL https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_sys/about/right.sprx -o app/sce_sys/about/right.sprx
+          # Startup libraries every OpenOrbis app ships in sce_module (same source and commit).
+          mkdir -p app/sce_module
+          for m in libc.prx libSceFios2.prx; do
+            curl -sSfL "https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_module/$m" -o "app/sce_module/$m"
+          done
+          ls -la app/sce_module
 
       - name: Build app package
         run: |

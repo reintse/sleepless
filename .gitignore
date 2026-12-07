@@ -15,6 +15,7 @@ app/sce_sys/param.sfo
 app/sce_sys/icon0.png
 app/sce_sys/about/right.sprx
 app/assets/misc/
+app/sce_module/
 
 # Local toolchains and SDKs
 OpenOrbis/

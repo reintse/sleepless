@@ -4,6 +4,7 @@
 #   assets/misc/sleepless_tracker.prx    (built from ../plugin; create-gp4 only knows audio, fonts, images, misc and videos)
 #   sce_sys/icon0.png                    (made by ../tools/make_icon.py)
 #   sce_sys/about/right.sprx             (standard homebrew file)
+#   sce_module/libc.prx, libSceFios2.prx  (startup libraries every OpenOrbis app needs)
 
 TITLE      := sleepless
 VERSION    := 00.01
