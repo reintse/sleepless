@@ -47,8 +47,8 @@ jobs:
 
       - name: Prepare package files
         run: |
-          mkdir -p app/assets/plugin app/sce_sys/about
-          cp plugin/bin/sleepless_tracker.prx app/assets/plugin/
+          mkdir -p app/assets/misc app/sce_sys/about
+          cp plugin/bin/sleepless_tracker.prx app/assets/misc/
           python3 tools/make_icon.py app/sce_sys/icon0.png
           # Standard homebrew right.sprx, taken from Apollo Save Tool at a fixed commit.
           curl -sSfL https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_sys/about/right.sprx -o app/sce_sys/about/right.sprx

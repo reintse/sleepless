@@ -26,7 +26,7 @@
 #define GH_PLUGIN_DIR   GH_DIR "/plugins"
 #define GH_INI          GH_DIR "/plugins.ini"
 #define PRX_NAME        "sleepless_tracker.prx"
-#define PRX_SRC         "/app0/assets/plugin/" PRX_NAME
+#define PRX_SRC         "/app0/assets/misc/" PRX_NAME
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
 #define DIAG_NAME       "Sleepless-diagnostics"

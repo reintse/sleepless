@@ -1,7 +1,7 @@
 # Builds the Sleepless app package (.pkg).
 # Based on the OpenOrbis hello_world sample and Apollo Save Tool's Makefile.
 # Needs: OO_PS4_TOOLCHAIN. Before building, CI also places:
-#   assets/plugin/sleepless_tracker.prx  (built from ../plugin)
+#   assets/misc/sleepless_tracker.prx    (built from ../plugin; create-gp4 only knows audio, fonts, images, misc and videos)
 #   sce_sys/icon0.png                    (made by ../tools/make_icon.py)
 #   sce_sys/about/right.sprx             (standard homebrew file)
 

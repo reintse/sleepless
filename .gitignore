@@ -14,7 +14,7 @@ pkg.gp4
 app/sce_sys/param.sfo
 app/sce_sys/icon0.png
 app/sce_sys/about/right.sprx
-app/assets/plugin/
+app/assets/misc/
 
 # Local toolchains and SDKs
 OpenOrbis/
