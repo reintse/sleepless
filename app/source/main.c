@@ -1,4 +1,4 @@
-// sleepless test build 0.01
+// sleepless test build 0.02
 //
 // This first build has no screen of its own. When you open it, it:
 //   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.01 (test)"
+#define SL_VERSION      "0.02 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -27,6 +27,8 @@
 #define GH_INI          GH_DIR "/plugins.ini"
 #define PRX_NAME        "sleepless_tracker.prx"
 #define PRX_SRC         "/app0/assets/misc/" PRX_NAME
+// After GoldHEN grants full access the app sees the real root, where /app0 does not exist.
+#define PRX_SRC_ROOT    "/mnt/sandbox/pfsmnt/SLPL00001-app0/assets/misc/" PRX_NAME
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
 #define DIAG_NAME       "sleepless-diagnostics"
@@ -240,24 +242,53 @@ static int contains_nocase(const char *s, const char *needle)
 // ---------------------------------------------------------------------------
 // Step 1: install the tracker plugin.
 
+static unsigned char *g_prx = NULL;
+static size_t g_prx_len = 0;
+
+static int load_prx(const char *path)
+{
+    long long size = file_size(path);
+    if (size <= 0 || size > 8 * 1024 * 1024)
+        return -1;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    unsigned char *buf = malloc((size_t)size);
+    if (!buf)
+    {
+        fclose(f);
+        return -1;
+    }
+    size_t n = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    if (n != (size_t)size)
+    {
+        free(buf);
+        return -1;
+    }
+    g_prx = buf;
+    g_prx_len = n;
+    report("  read plugin from %s (%zu bytes)\n", path, n);
+    return 0;
+}
+
 static int install_plugin(void)
 {
     report("\n== Plugin install ==\n");
-    if (!file_exists(PRX_SRC))
+    if (!g_prx && load_prx(PRX_SRC_ROOT) != 0)
     {
-        report("  ERROR: plugin missing from the package: %s\n", PRX_SRC);
+        report("  ERROR: could not read the plugin from the package (%s or %s)\n", PRX_SRC, PRX_SRC_ROOT);
         return -1;
     }
     make_dirs(GH_PLUGIN_DIR);
     make_dirs(SL_BACKUP_DIR);
 
-    long long n = copy_file(PRX_SRC, PRX_DST, 0);
-    if (n < 0)
+    if (write_text(PRX_DST, (const char *)g_prx, g_prx_len) != 0)
     {
-        report("  ERROR: could not copy plugin to %s\n", PRX_DST);
+        report("  ERROR: could not write plugin to %s\n", PRX_DST);
         return -1;
     }
-    report("  copied plugin (%lld bytes) to %s\n", n, PRX_DST);
+    report("  wrote plugin (%zu bytes) to %s\n", g_prx_len, PRX_DST);
 
     size_t len = 0;
     char *ini = read_text(GH_INI, &len);
@@ -481,26 +512,35 @@ static int diagnostics(const char *usb)
         closedir(home);
     }
 
-    // RetroArch: look for any folder in /data with "retroarch" in its name.
+    // RetroArch: look for folders with "retroarch" in their name in /data and /data/self,
+    // and keep retroarch.cfg, which says where RetroArch writes its play logs.
     report("\n  RetroArch:\n");
-    DIR *data = opendir("/data");
-    if (data)
+    const char *ra_roots[] = {"/data", "/data/self", NULL};
+    const char *cfg[] = {".cfg", NULL};
+    for (int r = 0; ra_roots[r]; r++)
     {
+        DIR *data = opendir(ra_roots[r]);
+        if (!data)
+            continue;
         struct dirent *e;
         while ((e = readdir(data)) != NULL)
         {
             if (!contains_nocase(e->d_name, "retroarch"))
                 continue;
             char src[384];
-            snprintf(src, sizeof(src), "/data/%s", e->d_name);
+            snprintf(src, sizeof(src), "%s/%s", ra_roots[r], e->d_name);
+            if (!is_dir(src))
+                continue;
             list_section("RetroArch", src, 4);
-            snprintf(dst, sizeof(dst), "%s/retroarch/%s", base, e->d_name);
-            int n = copy_matching(src, dst, ra, 0, 5, 20LL * 1024 * 1024);
+            snprintf(dst, sizeof(dst), "%s/retroarch%s/%s", base, r ? "_self" : "", e->d_name);
+            int n = copy_matching(src, dst, ra, 0, 6, 20LL * 1024 * 1024);
             report("  %d play log files from %s\n", n, src);
+            copy_matching(src, dst, cfg, 0, 1, 2LL * 1024 * 1024);
         }
         closedir(data);
     }
     list_section("Top of /data", "/data", 1);
+    list_section("/data/self", "/data/self", 4);
 
     // GoldHEN config and the tracker's own files.
     list_section("GoldHEN", GH_DIR, 2);
@@ -529,8 +569,16 @@ int main(void)
     report("sleepless %s\n", SL_VERSION);
     notify("sleepless test %s is starting", SL_VERSION);
 
-    uint32_t gh_ver = (uint32_t)sl_syscall(500, GOLDHEN_SDK_CMD_VERSION, NULL);
-    report("GoldHEN SDK version: 0x%08x\n", gh_ver);
+    // Read the plugin while /app0 still works (before full access changes the root).
+    report("\n== Plugin file ==\n");
+    if (load_prx(PRX_SRC) != 0)
+        report("  could not read %s yet, will try the full path after access is granted\n", PRX_SRC);
+
+    int gh_ver = sl_syscall(500, GOLDHEN_SDK_CMD_VERSION, NULL);
+    if (gh_ver == -1)
+        report("GoldHEN SDK version: not reported\n");
+    else
+        report("GoldHEN SDK version: 0x%08x\n", (uint32_t)gh_ver);
 
     struct jailbreak_backup jb;
     memset(&jb, 0, sizeof(jb));
