@@ -148,6 +148,14 @@ void sl_draw_glyph(sl_canvas *c, sl_glyph g, float x, float y)
         sl_draw_text(c, SL_FONT_BOLD, 11, x + 15, y + 4, SL_ALIGN_CENTER, SL_C_TEXT_SOFT, "R1");
         return;
     }
+    if (g == SL_GLYPH_OPTIONS)
+    {
+        // The OPTIONS button: a small pill with three lines, as on the controller.
+        sl_fill_rrect(c, x + 0.5f, y + 1.5f, 29, 19, 9.5f, SL_C_HINT_DISC);
+        sl_stroke_rrect(c, x + 0.5f, y + 1.5f, 29, 19, 9.5f, 1, SL_C_R1_BORDER);
+        sl_draw_icon(c, "M5 7.5h12M5 11h12M5 14.5h12", x + 4, y, 22, 22, 1.6f, SL_C_TEXT_SOFT);
+        return;
+    }
     sl_fill_circle(c, x + 11, y + 11, 10, SL_C_HINT_DISC);
     switch (g)
     {

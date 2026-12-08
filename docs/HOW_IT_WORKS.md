@@ -85,10 +85,13 @@ All in `/data/sleepless/`:
 | `sessions.log`, `live/` | Written by the tracker (above) |
 | `watcher_alive.txt` | The tracker's last check-in time |
 | `settings.txt` | `key=value` per setting |
-| `edits.txt` | `hide`, `status`, `kind`, `delsession`, `delgame` and `delall` lines, applied when reading |
-| `titles.txt` | `TITLE ID|name` of every title seen, so uninstalled games keep their name |
+| `edits.txt` | `hide`, `status`, `kind`, `merge`, `delsession`, `delgame` and `delall` lines, applied when reading. `merge|FROM|INTO` folds a duplicate into another game; `merge|FROM|` undoes it |
+| `titles.txt` | `TITLE ID|name` of every title seen, so uninstalled games keep their name. The tracker's notification takes the name from the game's `param.sfo` (in `/system_data/priv/appmeta` or `/user/appmeta`), then from this file, then shows the title ID |
+| `content_ids.txt` | `TITLE ID|content ID` (like `EP2154-CUSA04865_00-…`); the first two letters give the region |
 | `covers/<TITLE ID>.cov` | Each game's cover, 128×128, so uninstalled games keep it |
 | `no_notify` | Present when "Notify when tracking starts" is off |
+| `notify_id` | Present when the notification should show the title ID instead of the game's name |
+| `last_backup.txt` | Time of the last USB backup, for automatic backups |
 | `last_report.txt`, `data_read.txt` | What happened at the last start, and what was read |
 | `plugin_trace.log`, `plugin_trace_prev.log` | The tracker's step-by-step log (this session and the last) |
 | `backup/before-restore-<time>/` | Your files from before a restore |

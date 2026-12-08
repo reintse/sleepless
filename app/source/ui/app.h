@@ -33,9 +33,9 @@ typedef struct
 } sl_menu;
 
 // Settings with on/off switches.
-enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_NOTIFY, ST_DIAG, ST_TOGGLE_COUNT };
+enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_NOTIFY, ST_DIAG, ST_REGION, ST_TOGGLE_COUNT };
 // Settings with a list of choices.
-enum { SS_MIN_LEN, SS_START, SS_CLOCK, SS_WEEK, SS_TARGET, SS_SELECT_COUNT };
+enum { SS_MIN_LEN, SS_START, SS_CLOCK, SS_WEEK, SS_TARGET, SS_NOTIFY_NAME, SS_AUTO_BACKUP, SS_SELECT_COUNT };
 
 // Things that ask "Are you sure?" first.
 enum
@@ -45,6 +45,7 @@ enum
     CONFIRM_DELETE_GAME,        // arg: game index
     CONFIRM_DELETE_ALL,
     CONFIRM_RESTORE,
+    CONFIRM_MERGE,              // arg: the duplicate's game index, merged into lib.sel
 };
 
 typedef struct
@@ -79,7 +80,8 @@ typedef struct
         int cal_on;         // calendar chosen with Cross: the d-pad picks a day
         int range;          // 7, 14, 30, 90 or 365
         int pop;            // "Details" popup
-        int opt;            // "Game options" panel: 1 actions, 2 the game's sessions (Fix playtime)
+        int opt;            // "Game options" panel: 1 actions, 2 the game's sessions (Fix playtime),
+                            // 3 pick a duplicate to merge in
         int t3, t4;         // which stat the switchable tiles show
         int graph;
         int scroll;         // first visible row
@@ -116,13 +118,15 @@ typedef struct
         int scroll;         // rows scrolled up when they don't fit
         int t[ST_TOGGLE_COUNT];
         int s[SS_SELECT_COUNT];
-        int list;           // list being edited: 0 none, 1 system apps, 2 homebrew tools
+        int list;           // list being edited: 0 none, 1 system apps, 2 homebrew tools, 3 merged games
         int list_scroll;
         int list_return;    // focus to go back to
     } set;
 } sl_app;
 
 void sl_app_init(sl_app *app, const char *version);
+// Once after sl_app_init when sleepless opens: the automatic USB backup.
+void sl_app_started(sl_app *app);
 void sl_app_draw(sl_app *app, sl_ui *ui);
 // Returns 1 if the screen needs to be drawn again.
 int  sl_app_input(sl_app *app, sl_ui *ui, sl_input in);
@@ -147,6 +151,9 @@ void sl_draw_game_icon2(sl_canvas *c, const sl_game *g, float x, float y, float 
 void sl_library_draw(sl_app *a, sl_ui *ui);
 int  sl_library_input(sl_app *a, sl_ui *ui, sl_input in);
 void sl_library_pick(sl_app *a, int owner, int index);
+// Starts a game (OPTIONS on any game list, or "Start game"). Shows a toast
+// when it can't. Returns 1 when the console was asked to start it.
+int  sl_start_game(sl_app *a, int game);
 // Switches to the Library with this game selected and focused.
 void sl_library_show_game(sl_app *a, sl_ui *ui, int game);
 void sl_library_confirmed(sl_app *a, sl_ui *ui, int action, int arg, long arg_time);
@@ -163,7 +170,7 @@ int  sl_export_input(sl_app *a, sl_ui *ui, sl_input in);
 void sl_settings_draw(sl_app *a, sl_ui *ui);
 int  sl_settings_input(sl_app *a, sl_ui *ui, sl_input in);
 void sl_settings_pick(sl_app *a, int owner, int index);
-void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action);
+void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action, int arg);
 
 // Writing files (export.c, settings.c): returns how many files were written,
 // -1 on failure with a reason in `why`.

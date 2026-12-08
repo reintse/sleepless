@@ -222,7 +222,7 @@ static int copy_file(const char *src, const char *dst)
     return ok ? 1 : -1;
 }
 
-static const char *const k_own_files[] = { "sessions.log", "edits.txt", "titles.txt", "settings.txt" };
+static const char *const k_own_files[] = { "sessions.log", "edits.txt", "titles.txt", "content_ids.txt", "settings.txt" };
 
 // Copies sleepless's own files into <folder>/raw. Returns files copied, -1 on failure.
 static int copy_raw(const char *folder)
@@ -430,6 +430,7 @@ int sl_backup_write(char *why, int why_n, char *folder, int folder_n)
         return -1;
     }
     sl_store_note_export((long)time(NULL));
+    sl_store_note_backup((long)time(NULL));
     return n;
 }
 

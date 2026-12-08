@@ -510,9 +510,9 @@ void sl_storage_draw(sl_app *a, sl_ui *ui)
         draw_stacked(c, &b);
     draw_largest(a, ui);
 
-    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE, SL_GLYPH_SQUARE };
-    static const char *const labels[] = { "Open game", "Back", "Chart", "Drive" };
-    sl_app_hints(c, g, labels, 4);
+    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE, SL_GLYPH_SQUARE, SL_GLYPH_OPTIONS };
+    static const char *const labels[] = { "Open game", "Back", "Chart", "Drive", "Start game" };
+    sl_app_hints(c, g, labels, ui->focus >= ID_BIG0 && ui->focus < ID_BIG0 + BIG_ROWS ? 5 : 4);
 }
 
 int sl_storage_input(sl_app *a, sl_ui *ui, sl_input in)
@@ -529,6 +529,18 @@ int sl_storage_input(sl_app *a, sl_ui *ui, sl_input in)
         if (drive_count() == 1)
             sl_toast(a, "No external drive found. Extended storage or a USB drive shows up here when connected.");
         a->sto.drive = (a->sto.drive % drive_count() + 1) % drive_count();
+        return 1;
+    }
+    if (in == SL_IN_OPTIONS)
+    {
+        // Start the highlighted game, as in the Library.
+        if (f >= ID_BIG0 && f < ID_BIG0 + BIG_ROWS)
+        {
+            int big[BIG_ROWS + 1];
+            int n = largest(big), i = f - ID_BIG0;
+            if (i < n)
+                sl_start_game(a, big[i]);
+        }
         return 1;
     }
     if (in == SL_IN_CROSS && f >= ID_BIG0 && f < ID_BIG0 + BIG_ROWS)

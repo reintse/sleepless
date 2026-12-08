@@ -43,7 +43,7 @@ void sl_ui_settle(sl_ui *ui, int fallback);
 // ---------------------------------------------------------------------------
 // Drawing helpers
 
-typedef enum { SL_GLYPH_NONE, SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE, SL_GLYPH_SQUARE, SL_GLYPH_R1 } sl_glyph;
+typedef enum { SL_GLYPH_NONE, SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE, SL_GLYPH_SQUARE, SL_GLYPH_R1, SL_GLYPH_OPTIONS } sl_glyph;
 
 // Controller button glyph in a 22 px disc (or the R1 key cap, 30 x 22).
 void sl_draw_glyph(sl_canvas *c, sl_glyph g, float x, float y);

@@ -117,6 +117,7 @@ int sl_ui_run(const char *version)
     static sl_app app;
     static sl_ui ui;
     sl_app_init(&app, version);
+    sl_app_started(&app);
     ui.c = &canvas;
     ui.focus = ID_TAB0 + app.tab;
     update_clock(&app);

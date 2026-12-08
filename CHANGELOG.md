@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.19 (test, last before 1.0)
+
+- Fixed: *Start game* could shut the console down. It sent the system launch settings in the wrong
+  layout; it now uses the same layout as other open source launchers, for the user holding the
+  controller.
+- OPTIONS starts the highlighted game on every list of games (Library, Activity, Trophies, Storage,
+  Settings app lists), with a button hint.
+- *Merge a duplicate into this game* in game options: two entries of one game become one (sessions,
+  GoldHEN counts, trophies). Undo in *Settings › Data › Merged games*.
+- Game details show the region from the content ID (*Settings › Display › Show game region*).
+- *Name in the notification*: the game's name (new default) or its title ID.
+- *Automatic USB backups*: off, daily, weekly, every 2 weeks, monthly or every 3 months, made when
+  sleepless opens.
+- Backups also hold `content_ids.txt`. Settings notes that would be off screen show as a message instead.
+
 ## 0.18 (test, release candidate for 1.0)
 
 - Storage: the Internal / External / Both drives switch works with a USB drive as the external drive.

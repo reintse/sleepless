@@ -442,8 +442,8 @@ void sl_trophies_draw(sl_app *a, sl_ui *ui)
         draw_games(a, ui, nsets);
     draw_list(a, ui, nsets);
 
-    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE };
-    static const char *const game_labels[] = { "Show its trophies", "Back" };
+    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_OPTIONS };
+    static const char *const game_labels[] = { "Show its trophies", "Back", "Start game" };
     static const char *const list_labels[] = { "Reveal or hide", "Back to games" };
     if (in_list(ui->focus))
     {
@@ -458,7 +458,7 @@ void sl_trophies_draw(sl_app *a, sl_ui *ui)
             sl_app_hints(c, g + 1, list_labels + 1, 1);
     }
     else
-        sl_app_hints(c, g, game_labels, 2);
+        sl_app_hints(c, g, game_labels, ui->focus >= ID_GAME0 && ui->focus < ID_GAME0 + nsets ? 3 : 2);
 
     if (a->tro.pop)
         draw_pop(a, ui, nsets);
@@ -507,6 +507,19 @@ int sl_trophies_input(sl_app *a, sl_ui *ui, sl_input in)
         return 1;
     }
     int f = ui->focus;
+    if (in == SL_IN_OPTIONS)
+    {
+        // Start the highlighted game, as in the Library.
+        if (f >= ID_GAME0 && f < ID_GAME0 + nsets)
+        {
+            const sl_trophy_set *t = &sl_data_get()->trophy_sets[g_sets[f - ID_GAME0]];
+            if (t->game >= 0)
+                sl_start_game(a, t->game);
+            else
+                sl_toast(a, "%s is not installed.", t->name);
+        }
+        return 1;
+    }
     if (in == SL_IN_R1)
     {
         a->tro.graph = !a->tro.graph;

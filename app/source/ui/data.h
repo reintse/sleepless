@@ -54,6 +54,9 @@ typedef struct
     int      status;        // Backloggd status chosen by the user, -1 when not set
     sl_kind  kind;          // game, homebrew tool or system app (default, or the user's choice)
     sl_kind  kind_default;  // what sleepless guessed before the user's choice
+    char     content_id[40];// UP0002-CUSA00219_00-..., "" when unknown; the first letters give the region
+    char     alt_id[32];    // a duplicate merged into this game, for its cover, or ""
+    int      merged;        // duplicates merged into this game
 } sl_game;
 
 typedef struct
@@ -211,6 +214,8 @@ void sl_data_refresh_drives(void);
 
 // Date helpers. Day numbers count from 1 Jan 1970.
 long sl_days_from_civil(int y, int m, int d);
+// Local calendar day of a unix time, counted from 1 Jan 1970.
+long sl_day_number(long t);
 void sl_civil_from_days(long z, int *y, int *m, int *d);
 extern const char *const SL_MON[12];
 extern const char *const SL_DOW[7];   // Monday first
@@ -226,6 +231,10 @@ void sl_load_drives(sl_data *d, const char *root);
 void sl_load_demo(sl_data *d);
 // The user's choices from edits.txt for each title's kind (console only).
 void sl_console_apply_kinds(sl_data *d);
+// Folds duplicates the user merged into the game they chose (console only).
+void sl_console_apply_merges(sl_data *d);
+// "Europe", "US and Americas"... from the content id, or NULL when unknown.
+const char *sl_region_of(const sl_game *g);
 // sleepless's guess: stock system app, homebrew tool or game.
 sl_kind sl_kind_guess(const sl_game *g);
 

@@ -32,7 +32,7 @@ typedef struct
     int danger;
 } row;
 
-enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD, A_LIST_SYS, A_LIST_TOOLS };
+enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD, A_LIST_SYS, A_LIST_TOOLS, A_MERGED };
 
 #define TOG(k, l, d) { R_TOGGLE, l, d, k, NULL, 0 }
 #define SEL(k, l, d) { R_SELECT, l, d, k, NULL, 0 }
@@ -44,6 +44,8 @@ static const char *const k_start[] = { "Library", "Activity", "Trophies", "Stora
 static const char *const k_clock[] = { "24-hour", "12-hour" };
 static const char *const k_week[] = { "Monday", "Sunday" };
 static const char *const k_target[] = { "Backloggd", "HowLongToBeat", "Playnite" };
+static const char *const k_notify_name[] = { "Game name", "Title ID" };
+static const char *const k_auto_backup[] = { "Off", "Daily", "Weekly", "Every 2 weeks", "Monthly", "Every 3 months" };
 
 static const char *const *opts_of(int key, int *n)
 {
@@ -54,6 +56,8 @@ static const char *const *opts_of(int key, int *n)
     case SS_CLOCK:      *n = 2; return k_clock;
     case SS_WEEK:       *n = 2; return k_week;
     case SS_TARGET:     *n = 3; return k_target;
+    case SS_NOTIFY_NAME: *n = 2; return k_notify_name;
+    case SS_AUTO_BACKUP: *n = 6; return k_auto_backup;
     default:            *n = 0; return NULL;
     }
 }
@@ -71,6 +75,11 @@ static const struct { const char *name, *sub; } k_cats[7] = {
 // Text for info rows, rebuilt on every draw.
 static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[64];
 static char g_tracker[96], g_logs[64], g_since[96], g_read[128], g_hidden[48], g_sys_n[32], g_tool_n[32];
+static char g_backup_desc[128], g_merged_n[32];
+
+#define MERGE_MAX 64
+static char g_mfrom[MERGE_MAX][32], g_minto[MERGE_MAX][32];
+static int g_merge_n;
 
 static void fill_info(const sl_app *a)
 {
@@ -140,9 +149,22 @@ static void fill_info(const sl_app *a)
         nsys += d->games[i].kind == K_SYSTEM;
         ntool += d->games[i].kind == K_TOOL;
     }
+    long last = sl_store_last_backup();
+    if (last)
+    {
+        char when[48];
+        sl_date_label(last, when, sizeof(when));
+        snprintf(g_backup_desc, sizeof(g_backup_desc), "Made when sleepless opens " DOT " last backup %s", when);
+    }
+    else
+        snprintf(g_backup_desc, sizeof(g_backup_desc), "Made when sleepless opens and a USB drive is plugged in");
+    g_merge_n = sl_store_merges(g_mfrom, g_minto, MERGE_MAX);
+    snprintf(g_merged_n, sizeof(g_merged_n), "Undo (%d)", g_merge_n);
     snprintf(g_sys_n, sizeof(g_sys_n), "Edit (%d)", nsys);
     snprintf(g_tool_n, sizeof(g_tool_n), "Edit (%d)", ntool);
 }
+
+static int first_control(const sl_app *a);
 
 // ---------------------------------------------------------------------------
 // Editing the system apps and homebrew tools lists
@@ -187,8 +209,74 @@ static int build_cands(int list)
     return g_cand_n;
 }
 
+// Merged duplicates: each row is one merge, Cross undoes it.
+static void merge_names(int k, char *from, int fn, char *into, int in)
+{
+    const sl_data *d = sl_data_get();
+    if (!sl_store_title_name(g_mfrom[k], from, fn))
+        snprintf(from, (size_t)fn, "%s", g_mfrom[k]);
+    int j = sl_data_find_game(d, g_minto[k]);
+    if (j >= 0)
+        snprintf(into, (size_t)in, "%s", d->games[j].name);
+    else if (!sl_store_title_name(g_minto[k], into, in))
+        snprintf(into, (size_t)in, "%s", g_minto[k]);
+}
+
+static void draw_merge_panel(sl_app *a, sl_ui *ui)
+{
+    sl_canvas *c = ui->c;
+    int n = g_merge_n = sl_store_merges(g_mfrom, g_minto, MERGE_MAX);
+    if (a->set.list_scroll > n - LIST_VISIBLE)
+        a->set.list_scroll = n > LIST_VISIBLE ? n - LIST_VISIBLE : 0;
+    if (a->set.list_scroll < 0)
+        a->set.list_scroll = 0;
+    sl_draw_dim(c, SL_RGBA(3, 8, 20, 140));
+    sl_glow_rrect(c, 1260, -100, 800, 1280, 0, 80, SL_RGBA(0, 0, 0, 115));
+    sl_fill_rect(c, 1260, 0, 660, 1080, SL_RGB(11, 23, 48));
+    sl_ui_reset_hits(ui);
+    sl_draw_text(c, SL_FONT_REGULAR, 16, 1300, 48, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "Data");
+    sl_draw_text(c, SL_FONT_LIGHT, 32, 1300, 78, SL_ALIGN_LEFT, SL_C_TEXT, "Merged games");
+    sl_draw_text_wrap(c, SL_FONT_REGULAR, 15, 1300, 130, 580, 21, SL_C_TEXT_MUTED,
+                      "Each duplicate counts as part of the game it was merged into. Press Cross to undo a merge: "
+                      "the duplicate comes back with its own sessions.");
+    for (int i = a->set.list_scroll, row = 0; i < n && row < LIST_VISIBLE; i++, row++)
+    {
+        float y = 196 + row * 78;
+        int id = ID_LIST0 + row;
+        if (sl_ui_is_focus(ui, id))
+        {
+            sl_fill_rrect(c, 1290, y, 600, 70, 16, SL_C_RAISED);
+            sl_draw_focus(c, 1290, y, 600, 70, 16, 2);
+        }
+        char from[128], into[128], sub[200];
+        merge_names(i, from, sizeof(from), into, sizeof(into));
+        sl_draw_text_fit(c, SL_FONT_SEMIBOLD, 18, 1310, y + 12, 560, SL_C_TEXT, into);
+        if (strcmp(from, g_mfrom[i]) == 0)
+            snprintf(sub, sizeof(sub), "Merged in: %s", from);
+        else
+            snprintf(sub, sizeof(sub), "Merged in: %s (%s)", from, g_mfrom[i]);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 14, 1310, y + 40, 560, SL_C_TEXT_MUTED, sub);
+        sl_ui_add(ui, id, 1290, y, 600, 70);
+    }
+    if (!n)
+        sl_draw_text(c, SL_FONT_REGULAR, 17, 1300, 200, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "No merged games.");
+    if (n > LIST_VISIBLE)
+    {
+        char t[48];
+        snprintf(t, sizeof(t), "%d to %d of %d", a->set.list_scroll + 1,
+                 a->set.list_scroll + LIST_VISIBLE < n ? a->set.list_scroll + LIST_VISIBLE : n, n);
+        sl_draw_text(c, SL_FONT_REGULAR, 15, 1890, 1000, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, t);
+    }
+    sl_w_chip(ui, ID_LIST_CLOSE, 1290, 992, 105, 40, SL_GLYPH_CIRCLE, "Close", 16);
+}
+
 static void draw_list_panel(sl_app *a, sl_ui *ui)
 {
+    if (a->set.list == 3)
+    {
+        draw_merge_panel(a, ui);
+        return;
+    }
     sl_canvas *c = ui->c;
     const sl_data *d = sl_data_get();
     int list = a->set.list;
@@ -255,7 +343,8 @@ static void draw_list_panel(sl_app *a, sl_ui *ui)
 static int list_input(sl_app *a, sl_ui *ui, sl_input in)
 {
     const sl_data *d = sl_data_get();
-    int n = build_cands(a->set.list), f = ui->focus;
+    int merges = a->set.list == 3;
+    int n = merges ? (g_merge_n = sl_store_merges(g_mfrom, g_minto, MERGE_MAX)) : build_cands(a->set.list), f = ui->focus;
     if (in == SL_IN_CIRCLE || in == SL_IN_TRIANGLE || (in == SL_IN_CROSS && f == ID_LIST_CLOSE))
     {
         a->set.list = 0;
@@ -265,6 +354,13 @@ static int list_input(sl_app *a, sl_ui *ui, sl_input in)
     if (f >= ID_LIST0 && f < ID_LIST0 + LIST_VISIBLE)
     {
         int i = a->set.list_scroll + f - ID_LIST0;
+        if (in == SL_IN_OPTIONS)
+        {
+            // Start the highlighted app, as in the Library.
+            if (!merges && i >= 0 && i < n)
+                sl_start_game(a, g_cand[i]);
+            return 1;
+        }
         if (in == SL_IN_DOWN)
         {
             if (i + 1 >= n)
@@ -281,6 +377,27 @@ static int list_input(sl_app *a, sl_ui *ui, sl_input in)
                 ui->focus = f - 1;
             else if (a->set.list_scroll > 0)
                 a->set.list_scroll--;
+            return 1;
+        }
+        if (in == SL_IN_CROSS && i >= 0 && i < n && merges)
+        {
+            char from[128], into[128];
+            merge_names(i, from, sizeof(from), into, sizeof(into));
+            if (sl_store_set_merge(g_mfrom[i], "") == 0)
+            {
+                sl_app_reload(a);
+                snprintf(a->set.note, sizeof(a->set.note), "%s is a separate game again.", from);
+                if (sl_store_merges(g_mfrom, g_minto, MERGE_MAX) == 0)
+                {
+                    // Nothing left to undo: the row turns into "None".
+                    a->set.list = 0;
+                    ui->focus = first_control(a);
+                }
+                else if (i >= n - 1 && f > ID_LIST0)
+                    ui->focus = f - 1;
+            }
+            else
+                snprintf(a->set.note, sizeof(a->set.note), "Could not save the change to %s.", sl_store_dir());
             return 1;
         }
         if (in == SL_IN_CROSS && i >= 0 && i < n)
@@ -319,6 +436,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
         TOG(ST_PER_USER, "Track each user separately", "Keep playtime apart for every PS4 user"),
         SEL(SS_MIN_LEN, "Ignore short sessions", "Leave out launches shorter than this"),
         TOG(ST_NOTIFY, "Notify when tracking starts", "Shows \"sleepless is tracking\" when a game opens"),
+        SEL(SS_NOTIFY_NAME, "Name in the notification", "The game's name, or its title ID like CUSA12345"),
         TOG(ST_GOLDHEN, "Show GoldHEN's older playtime", "Off: only time the sleepless tracker recorded is shown anywhere"),
         TOG(ST_HIDE_SYS, "Hide system apps", "Leave stock apps like Media Player out of the Library"),
         ACT(A_LIST_SYS, "System apps list", "Choose which apps count as stock system apps", g_sys_n, 0),
@@ -332,6 +450,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
         SEL(SS_WEEK, "Weeks start on", "For the play calendar"),
         TOG(ST_MOTION, "Background waves", "Turn off for a plainer, darker screen"),
         TOG(ST_ICONS, "Game icons", "Show each game's cover (or its initials) next to it in lists"),
+        TOG(ST_REGION, "Show game region", "Adds the region (Europe, US, Japan...) to the title ID in game details"),
     };
     const row retro[] = {
         TOG(ST_RETRO, "Include RetroArch games", "Read playtime from RetroArch's runtime logs"),
@@ -350,8 +469,10 @@ static int rows_of(const sl_app *a, int cat, row *r)
     };
     const row data[] = {
         ACT(A_BACKUP, "Back up to USB", "Copies sleepless's files to USB/sleepless/date-backup", "Back up", 0),
+        { R_SELECT, "Automatic USB backups", g_backup_desc, SS_AUTO_BACKUP, NULL, 0 },
         ACT(A_RESTORE, "Restore from USB", "Brings back the newest backup or full export", "Restore", 0),
         ACT(A_UNHIDE, "Hidden games", "Games you hid from the Library", g_hidden, 0),
+        ACT(A_MERGED, "Merged games", "Duplicates you merged in the Library. Press to undo one.", g_merged_n, 0),
         ACT(A_DELETE_ONE, "Delete one game's history", "Pick the game in the Library, then Triangle", "Choose game", 1),
         TOG(ST_DIAG, "Save diagnostics on start", "Copies a report to a USB drive each time sleepless opens"),
         ACT(A_DELETE_ALL, "Delete all history", "Remove all tracked playtime for every user", "Delete all", 1),
@@ -372,18 +493,23 @@ static int rows_of(const sl_app *a, int cat, row *r)
     int n;
     switch (cat)
     {
-    case 0: src = tracking; n = 8; break;
-    case 1: src = display; n = 6; break;
+    case 0: src = tracking; n = 9; break;
+    case 1: src = display; n = 7; break;
     case 2: src = retro; n = 3; break;
     case 3: src = exp; n = 3; break;
     case 4: src = tracker; n = 3; break;
-    case 5: src = data; n = 6; break;
+    case 5: src = data; n = 8; break;
     default: src = about; n = 10; break;
     }
     memcpy(r, src, sizeof(row) * (size_t)n);
     // An action without anything to do is shown as information.
     for (int i = 0; i < n; i++)
         if (r[i].kind == R_ACTION && r[i].key == A_UNHIDE && strcmp(g_hidden, "Show 0") == 0)
+        {
+            r[i].kind = R_INFO;
+            r[i].value = "None";
+        }
+        else if (r[i].kind == R_ACTION && r[i].key == A_MERGED && g_merge_n == 0)
         {
             r[i].kind = R_INFO;
             r[i].value = "None";
@@ -504,6 +630,12 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
         }
         y += h + 10;
     }
+    if (a->set.note[0] && (y > 942 - a->set.scroll ? y : 942 - a->set.scroll) + 45 > ROWS_BOT + 10)
+    {
+        // Below the visible rows: show it as a toast instead.
+        sl_toast(a, "%s", a->set.note);
+        a->set.note[0] = 0;
+    }
     if (a->set.note[0])
     {
         float ny = y > 942 - a->set.scroll ? y : 942 - a->set.scroll;
@@ -514,8 +646,15 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
 
     static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE };
     static const char *const labels[] = { "Change", "Back" };
-    static const char *const list_labels[] = { "Add or remove", "Close" };
-    sl_app_hints(c, g, a->set.list ? list_labels : labels, 2);
+    static const sl_glyph lg[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_OPTIONS };
+    static const char *const list_labels[] = { "Add or remove", "Close", "Start" };
+    static const char *const merge_labels[] = { "Undo merge", "Close" };
+    if (a->set.list == 3)
+        sl_app_hints(c, g, merge_labels, 2);
+    else if (a->set.list)
+        sl_app_hints(c, lg, list_labels, ui->focus >= ID_LIST0 && ui->focus < ID_LIST0 + LIST_VISIBLE ? 3 : 2);
+    else
+        sl_app_hints(c, g, labels, 2);
     if (a->set.list)
         draw_list_panel(a, ui);
 }
@@ -579,6 +718,12 @@ static void run_action(sl_app *a, sl_ui *ui, const row *w)
         a->set.list_return = ui->focus;
         ui->focus = build_cands(a->set.list) ? ID_LIST0 : ID_LIST_CLOSE;
         break;
+    case A_MERGED:
+        a->set.list = 3;
+        a->set.list_scroll = 0;
+        a->set.list_return = ui->focus;
+        ui->focus = sl_store_merges(g_mfrom, g_minto, MERGE_MAX) ? ID_LIST0 : ID_LIST_CLOSE;
+        break;
     case A_DELETE_ONE:
         // Done from the game itself, where the right one is easy to pick.
         a->tab_focus[TAB_SETTINGS] = ui->focus;
@@ -597,9 +742,10 @@ static void run_action(sl_app *a, sl_ui *ui, const row *w)
     }
 }
 
-void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action)
+void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action, int arg)
 {
     (void)ui;
+    (void)arg;
     if (action == CONFIRM_DELETE_ALL)
     {
         if (sl_store_delete_all() == 0)
@@ -622,6 +768,7 @@ void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action)
             const char *version = a->version;
             sl_store_forget();
             sl_app_init(a, version);
+            sl_app_save_settings(a);   // the tracker's notification files follow the restored settings
             sl_app_reload(a);
             a->tab = TAB_SETTINGS;
             a->set.cat = 5;

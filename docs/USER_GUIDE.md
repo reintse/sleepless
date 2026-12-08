@@ -33,6 +33,7 @@ Settings › Background tracker shows whether it is running right now.
 | Triangle | Game options in the Library; change chart in Storage |
 | Square | Change drive in Storage |
 | R1 | List or graph (Library, Activity, Trophies) |
+| OPTIONS | Start the highlighted game (on any list of games) |
 
 The bright ring is always where you are. A dimmer outline shows the selected item when the ring is
 somewhere else.
@@ -52,18 +53,20 @@ With "Track each user separately" off, only All users is offered.
   ![A day in the calendar](images/calendar-day.png)
 
 - **Game list.** Storage filter, sort order, *Hide system apps* and *Hide tools*. Moving through the
-  list shows each game's details on the right. R1 shows the most played games as a graph.
+  list shows each game's details on the right, including its title ID and region (from the game's
+  content ID: Europe, US and Americas, Japan, Asia, Korea or homebrew; turn off in Settings › Display). R1 shows the most played games as a graph.
 - **Game options** (Triangle, or Cross on a game):
 
   ![Game options](images/game-options.png)
 
   | Option | What it does |
   |---|---|
-  | Start game | Closes sleepless and starts the game |
+  | Start game | Starts the game. OPTIONS on a highlighted game does the same, on every tab |
   | Status | Playing, Completed, Shelved, Abandoned, Backlog or not set. Used by the Backloggd export |
   | Type | Game, Homebrew tool or System app: which filter it belongs to |
   | Fix playtime | Lists the game's sessions; pick one that ran by mistake and confirm to remove it |
   | Hide from Library | Hides the game. It still counts in totals. Show it again in Settings › Data |
+  | Merge a duplicate into this game | For a game listed twice (disc and digital, two regions, or an old trophy-only entry). Pick the other entry and confirm: its sessions, GoldHEN play counts and trophies count as this game from then on. Likely duplicates are listed first. If you pick an installed copy while on an uninstalled entry, the installed one is kept as the game. Undo in Settings › Data › Merged games |
   | Delete this game's history | Removes all its tracked sessions (for this profile), after you confirm |
 
 ## 5. Activity
@@ -112,12 +115,12 @@ you may need a third-party importer tool, script or Playnite extension.
 
 | Section | Settings |
 |---|---|
-| Tracking | Track each user separately · Ignore short sessions · Notify when tracking starts · Show GoldHEN's older playtime · Hide system apps · System apps list · Hide homebrew tools · Homebrew tools list |
-| Display | Console name · Start on · Time format · Weeks start on · Background waves · Game icons |
+| Tracking | Track each user separately · Ignore short sessions · Notify when tracking starts · Name in the notification (game name or title ID) · Show GoldHEN's older playtime · Hide system apps · System apps list · Hide homebrew tools · Homebrew tools list |
+| Display | Console name · Start on · Time format · Weeks start on · Background waves · Game icons · Show game region |
 | RetroArch | Include RetroArch games · Runtime logs · Scan now |
 | Export | First choice · Include every play session · Folder on the USB drive |
 | Background tracker | Status · How it starts · Read the console again |
-| Data | Back up to USB · Restore from USB · Hidden games · Delete one game's history · Save diagnostics on start · Delete all history |
+| Data | Back up to USB · Automatic USB backups · Restore from USB · Hidden games · Merged games · Delete one game's history · Save diagnostics on start · Delete all history |
 | About | Console name · System software · Southbridge · IP address · MAC address · Connection · CPU temperature · Time since the console started · Homebrew enabler · sleepless version |
 
 **The system apps and homebrew tools lists.** Ticked titles are hidden by the matching *Hide* switch
@@ -131,8 +134,14 @@ how long you play each game. sleepless reads those logs.
 ## 10. Back up and restore
 
 *Settings › Data › Back up to USB* copies sleepless's own files (`sessions.log`, `edits.txt`,
-`titles.txt`, `settings.txt`) to `sleepless/<date>-backup/raw` on the USB drive. A full export does
-the same.
+`titles.txt`, `content_ids.txt`, `settings.txt`) to `sleepless/<date>-backup/raw` on the USB drive. A
+full export does the same.
+
+**Automatic backups.** *Settings › Data › Automatic USB backups* makes the same backup by itself:
+daily, weekly, every 2 weeks, monthly (every 30 days) or every 3 months (every 91 days). It happens
+when you open sleepless and the time has come, so keep a USB drive plugged in. If no drive is there, a
+message says a backup is due, and it is made the next time sleepless opens with a drive. The row shows
+the date of the last backup.
 
 *Restore from USB* finds the newest backup on the drive and puts it back. The files that were there
 before are kept in `/data/sleepless/backup/before-restore-<time>/` first, so a restore can be undone.

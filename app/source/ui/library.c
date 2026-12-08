@@ -20,7 +20,7 @@ enum
     ID_STORAGE = 120, ID_SORT, ID_HIDE_SYS, ID_GRAPH, ID_HIDE_TOOLS,
     ID_POP_RANGE0 = 400, ID_POP_CLOSE = 410,
     ID_OPT_ROW0 = 420, ID_OPT_CLOSE = 430,
-    OPT_ROWS = 6,
+    OPT_ROWS = 7,
     ID_SES0 = 440, ID_SES_BACK = 470,
     ID_ROW0 = 1000,         // + position in the shown list
 };
@@ -469,7 +469,13 @@ static void draw_details(sl_app *a, sl_ui *ui, int gi, const shown_list *L)
     if (g->where == W_RETROARCH)
         snprintf(id, sizeof(id), "RetroArch " DOT " %s", g->core);
     else
-        snprintf(id, sizeof(id), "%s", g->id);
+    {
+        const char *region = a->set.t[ST_REGION] ? sl_region_of(g) : NULL;
+        if (region)
+            snprintf(id, sizeof(id), "%s " DOT " %s", g->id, region);
+        else
+            snprintf(id, sizeof(id), "%s", g->id);
+    }
     int installed = g->where != W_UNINSTALLED && g->where != W_RETROARCH;
     snprintf(ver, sizeof(ver), "%s", !installed ? "Not installed" : g->ver[0] ? g->ver : "Unknown");
     if (!installed)
@@ -510,7 +516,7 @@ static void draw_details(sl_app *a, sl_ui *ui, int gi, const shown_list *L)
     else
         snprintf(saves, sizeof(saves), "None found");
 
-    const char *labels[8] = { "Title ID", "Version", "Size", "Sessions", "First played", "Last played", "Add-ons", "Saves" };
+    const char *labels[8] = { a->set.t[ST_REGION] && g->where != W_RETROARCH ? "Title ID and region" : "Title ID", "Version", "Size", "Sessions", "First played", "Last played", "Add-ons", "Saves" };
     const char *values[8] = { id, ver, size, sessions, first_s, last_s, addons, saves };
     for (int i = 0; i < 8; i++)
     {
@@ -767,10 +773,12 @@ static int option_rows(sl_app *a, opt_row rows[OPT_ROWS])
     rows[3].disabled = !played;
     snprintf(rows[4].label, sizeof(rows[4].label), "Hide from Library");
     rows[4].sub = "Still counted in totals. Undo in Settings, Data.";
-    snprintf(rows[5].label, sizeof(rows[5].label), "Delete this game's history");
-    rows[5].sub = played ? "Asks you to confirm first" : "No tracked sessions to delete";
-    rows[5].danger = 1;
-    rows[5].disabled = !played;
+    snprintf(rows[5].label, sizeof(rows[5].label), "Merge a duplicate into this game");
+    rows[5].sub = g->merged ? "Has merged games. Undo in Settings, Data." : "Same game listed twice? Pick the other one.";
+    snprintf(rows[6].label, sizeof(rows[6].label), "Delete this game's history");
+    rows[6].sub = played ? "Asks you to confirm first" : "No tracked sessions to delete";
+    rows[6].danger = 1;
+    rows[6].disabled = !played;
     return OPT_ROWS;
 }
 
@@ -819,6 +827,111 @@ static void draw_options(sl_app *a, sl_ui *ui)
         sl_draw_text(c, SL_FONT_REGULAR, 14, 1413, y + 41, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, rows[i].sub);
     }
     sl_w_chip(ui, ID_OPT_CLOSE, 1393, 992, 105, 40, SL_GLYPH_CIRCLE, "Close", 16);
+}
+
+// ---------------------------------------------------------------------------
+// Merging a duplicate: the other titles, likely duplicates first.
+
+static int g_merge[SL_MAX_GAMES], g_merge_n, g_merge_into;
+
+// Lower-case letters and digits only, so "Bully: Scholarship Edition" and
+// "BULLY SCHOLARSHIP EDITION" compare equal.
+static void squash(const char *in, char *out, int n)
+{
+    int k = 0;
+    for (; *in && k < n - 1; in++)
+    {
+        char ch = *in;
+        if (ch >= 'A' && ch <= 'Z')
+            ch = (char)(ch - 'A' + 'a');
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || (unsigned char)ch >= 0x80)
+            out[k++] = ch;
+    }
+    out[k] = 0;
+}
+
+static int likely_duplicate(const sl_game *a, const sl_game *b)
+{
+    if (a->npcomm[0] && strcmp(a->npcomm, b->npcomm) == 0)
+        return 1;
+    char x[128], y[128];
+    squash(a->name, x, sizeof(x));
+    squash(b->name, y, sizeof(y));
+    size_t lx = strlen(x), ly = strlen(y);
+    if (lx < 4 || ly < 4)
+        return 0;
+    // One name starts with the other ("Bully" and "Bully Scholarship Edition").
+    return strncmp(x, y, lx < ly ? lx : ly) == 0;
+}
+
+static int cmp_merge(const void *p, const void *q)
+{
+    const sl_data *d = sl_data_get();
+    const sl_game *into = &d->games[g_merge_into];
+    const sl_game *a = &d->games[*(const int *)p], *b = &d->games[*(const int *)q];
+    int la = likely_duplicate(into, a), lb = likely_duplicate(into, b);
+    if (la != lb)
+        return lb - la;
+    int c = strcasecmp(a->name, b->name);
+    return c ? c : strcmp(a->id, b->id);
+}
+
+static int merge_cands(const sl_app *a)
+{
+    const sl_data *d = sl_data_get();
+    g_merge_n = 0;
+    g_merge_into = a->lib.sel;
+    if (a->lib.sel < 0 || a->lib.sel >= d->game_count)
+        return 0;
+    for (int i = 0; i < d->game_count; i++)
+        if (i != a->lib.sel && d->games[i].where != W_RETROARCH && d->games[i].where != W_SYSTEM)
+            g_merge[g_merge_n++] = i;
+    qsort(g_merge, (size_t)g_merge_n, sizeof(int), cmp_merge);
+    return g_merge_n;
+}
+
+static void draw_merge(sl_app *a, sl_ui *ui)
+{
+    sl_canvas *c = ui->c;
+    const sl_data *d = sl_data_get();
+    draw_panel_frame(c, ui, "Merge: pick the duplicate of", d->games[a->lib.sel].name);
+    int n = merge_cands(a);
+    if (a->lib.ses_scroll > n - 1)
+        a->lib.ses_scroll = n > 0 ? n - 1 : 0;
+    const sl_game *into = &d->games[a->lib.sel];
+    for (int i = a->lib.ses_scroll, row = 0; i < n && row < SES_VISIBLE; i++, row++)
+    {
+        const sl_game *g = &d->games[g_merge[i]];
+        float y = 148 + row * 88;
+        int id = ID_SES0 + row;
+        if (sl_ui_is_focus(ui, id))
+        {
+            sl_fill_rrect(c, 1393, y, 495, 80, 16, SL_C_RAISED);
+            sl_draw_focus(c, 1393, y, 495, 80, 16, 2);
+        }
+        float tx = 1413;
+        if (a->set.t[ST_ICONS])
+        {
+            sl_draw_game_icon2(c, g, 1413, y + 16, 48, SL_RADIUS_ICON, 17);
+            tx = 1475;
+        }
+        const char *where = g->where == W_UNINSTALLED ? "not installed" : g->where == W_EXTERNAL ? "external drive" : "installed";
+        char sub[128];
+        snprintf(sub, sizeof(sub), "%s " DOT " %s%s", g->id, where, likely_duplicate(into, g) ? " " DOT " likely duplicate" : "");
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 18, tx, y + 14, 1868 - tx, SL_C_TEXT, g->name);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 14, tx, y + 43, 1868 - tx, SL_C_TEXT_MUTED, sub);
+        sl_ui_add(ui, id, 1393, y, 495, 80);
+    }
+    if (!n)
+        sl_draw_text(c, SL_FONT_REGULAR, 17, 1413, 160, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "No other games to merge.");
+    if (n > SES_VISIBLE)
+    {
+        char t[48];
+        snprintf(t, sizeof(t), "%d to %d of %d", a->lib.ses_scroll + 1,
+                 a->lib.ses_scroll + SES_VISIBLE < n ? a->lib.ses_scroll + SES_VISIBLE : n, n);
+        sl_draw_text(c, SL_FONT_REGULAR, 15, 1888, 1000, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, t);
+    }
+    sl_w_chip(ui, ID_SES_BACK, 1393, 992, 105, 40, SL_GLYPH_CIRCLE, "Back", 16);
 }
 
 static void draw_sessions(sl_app *a, sl_ui *ui)
@@ -902,9 +1015,10 @@ void sl_library_draw(sl_app *a, sl_ui *ui)
     }
     else
     {
-        static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE };
-        static const char *const labels[] = { "Select", "Back", "Game options" };
-        sl_app_hints(ui->c, g, labels, 3);
+        static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE, SL_GLYPH_OPTIONS };
+        static const char *const labels[] = { "Select", "Back", "Game options", "Start game" };
+        int on_game = ui->focus >= ID_ROW0 && ui->focus < ID_ROW0 + SL_MAX_GAMES;
+        sl_app_hints(ui->c, g, labels, on_game ? 4 : 3);
     }
 
     if (a->lib.pop)
@@ -913,6 +1027,8 @@ void sl_library_draw(sl_app *a, sl_ui *ui)
         draw_options(a, ui);
     else if (a->lib.opt == 2 && a->lib.sel >= 0 && a->lib.sel < d->game_count)
         draw_sessions(a, ui);
+    else if (a->lib.opt == 3 && a->lib.sel >= 0 && a->lib.sel < d->game_count)
+        draw_merge(a, ui);
     else
         a->lib.opt = 0;
 }
@@ -950,13 +1066,9 @@ static void run_option(sl_app *a, sl_ui *ui, int row)
     switch (row)
     {
     case 0:
-    {
-        int rc = sl_plat_launch(g->id);
-        if (rc != 0)
-            sl_toast(a, "The console did not start %s (error 0x%08x).", g->name, (unsigned)rc);
+        sl_start_game(a, a->lib.sel);
         close_panel(a, ui);
         break;
-    }
     case 1:
     {
         int next = g->status + 1 >= SL_STATUS_COUNT ? -1 : g->status + 1;
@@ -995,6 +1107,11 @@ static void run_option(sl_app *a, sl_ui *ui, int row)
         break;
     }
     case 5:
+        a->lib.opt = 3;
+        a->lib.ses_scroll = 0;
+        ui->focus = merge_cands(a) ? ID_SES0 : ID_SES_BACK;
+        break;
+    case 6:
     {
         char text[420];
         int all = a->profile >= sl_profile_all();
@@ -1032,6 +1149,31 @@ void sl_library_confirmed(sl_app *a, sl_ui *ui, int action, int arg, long arg_ti
         sl_app_reload(a);
         sl_toast(a, "Session removed.");
     }
+    else if (action == CONFIRM_MERGE)
+    {
+        if (arg < 0 || arg >= d->game_count || a->lib.sel < 0 || a->lib.sel >= d->game_count || arg == a->lib.sel)
+            return;
+        int f = arg, t = a->lib.sel;
+        // Keep the installed copy as the game, so it can still be started
+        // and its size and version show.
+        if (d->games[t].where == W_UNINSTALLED && d->games[f].where != W_UNINSTALLED)
+        {
+            f = a->lib.sel;
+            t = arg;
+        }
+        char from[128], into[128], into_id[32];
+        snprintf(from, sizeof(from), "%s", d->games[f].name);
+        snprintf(into, sizeof(into), "%s", d->games[t].name);
+        snprintf(into_id, sizeof(into_id), "%s", d->games[t].id);
+        if (sl_store_set_merge(d->games[f].id, into_id) != 0)
+        {
+            sl_toast(a, "Could not save the change to %s.", sl_store_dir());
+            return;
+        }
+        sl_app_reload(a);
+        a->lib.sel = sl_data_find_game(sl_data_get(), into_id);
+        sl_toast(a, "%s is now part of %s. Undo in Settings, Data, Merged games.", from, into);
+    }
     else if (action == CONFIRM_DELETE_GAME)
     {
         if (arg < 0 || arg >= d->game_count)
@@ -1067,6 +1209,62 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
     }
     if (a->lib.opt && (a->lib.sel < 0 || a->lib.sel >= sl_data_get()->game_count))
         a->lib.opt = 0;
+    if (a->lib.opt == 3)
+    {
+        int n = merge_cands(a), f = ui->focus;
+        if (in == SL_IN_CIRCLE || (in == SL_IN_CROSS && f == ID_SES_BACK))
+        {
+            a->lib.opt = 1;
+            ui->focus = ID_OPT_ROW0 + 5;
+            return 1;
+        }
+        if (f >= ID_SES0 && f < ID_SES0 + SES_VISIBLE)
+        {
+            int i = a->lib.ses_scroll + f - ID_SES0;
+            if (in == SL_IN_DOWN)
+            {
+                if (i + 1 >= n)
+                    ui->focus = ID_SES_BACK;
+                else if (f - ID_SES0 + 1 >= SES_VISIBLE)
+                    a->lib.ses_scroll++;
+                else
+                    ui->focus = f + 1;
+                return 1;
+            }
+            if (in == SL_IN_UP)
+            {
+                if (f > ID_SES0)
+                    ui->focus = f - 1;
+                else if (a->lib.ses_scroll > 0)
+                    a->lib.ses_scroll--;
+                return 1;
+            }
+            if (in == SL_IN_CROSS && i >= 0 && i < n)
+            {
+                const sl_data *d = sl_data_get();
+                const sl_game *from = &d->games[g_merge[i]], *into = &d->games[a->lib.sel];
+                char text[440];
+                snprintf(text, sizeof(text),
+                         "%.100s (%s) is folded into %.100s (%s): its sessions, play counts and trophies count as one game, "
+                         "and it leaves the list. Nothing is deleted, and Settings, Data, \"Merged games\" undoes it.",
+                         from->name, from->id, into->name, into->id);
+                a->lib.opt = 0;
+                ui->focus = a->lib.return_focus;
+                sl_confirm_open(a, ui, CONFIRM_MERGE, g_merge[i], "Merge these games?", text, "Merge");
+                return 1;
+            }
+            return 1;
+        }
+        if (in == SL_IN_UP && f == ID_SES_BACK && n)
+        {
+            int last = n - a->lib.ses_scroll - 1;
+            ui->focus = ID_SES0 + (last < SES_VISIBLE - 1 ? last : SES_VISIBLE - 1);
+            return 1;
+        }
+        if (in <= SL_IN_RIGHT)
+            sl_ui_move(ui, in);
+        return 1;
+    }
     if (a->lib.opt == 2)
     {
         static int idx[SES_MAX];
@@ -1129,6 +1327,11 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
     }
     if (a->lib.opt)
     {
+        if (in == SL_IN_OPTIONS)
+        {
+            run_option(a, ui, 0);
+            return 1;
+        }
         if (in == SL_IN_CIRCLE || in == SL_IN_TRIANGLE || (in == SL_IN_CROSS && ui->focus == ID_OPT_CLOSE))
         {
             close_panel(a, ui);
@@ -1147,6 +1350,13 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
     if (in == SL_IN_R1)
     {
         a->lib.graph = !a->lib.graph;
+        return 1;
+    }
+    if (in == SL_IN_OPTIONS)
+    {
+        // Same as Triangle, "Start game", for the highlighted game.
+        if (f >= ID_ROW0 && f < ID_ROW0 + L->n)
+            sl_start_game(a, L->g[f - ID_ROW0]);
         return 1;
     }
     if (in == SL_IN_TRIANGLE)

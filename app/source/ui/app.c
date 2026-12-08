@@ -5,6 +5,7 @@
 #include "icons.h"
 #include "chrome.h"
 #include "font.h"
+#include "platform.h"
 #include "store.h"
 #include "theme.h"
 
@@ -21,17 +22,33 @@ const char *const sl_status_names[SL_STATUS_COUNT] = { "Playing", "Completed", "
 // Saved settings, by name, so new ones can be added without breaking old files.
 static const char *const k_toggle_keys[ST_TOGGLE_COUNT] = {
     "per_user", "goldhen_time", "hide_system_apps", "background_waves", "retroarch", "export_sessions", "game_icons",
-    "hide_homebrew_tools", "notify_on_start", "diagnostics_usb",
+    "hide_homebrew_tools", "notify_on_start", "diagnostics_usb", "show_region",
 };
-static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0 };
-static const char *const k_select_keys[SS_SELECT_COUNT] = { "ignore_short", "start_tab", "clock", "week_start", "export_first" };
-static const int k_select_default[SS_SELECT_COUNT] = { 1, 0, 0, 0, 0 };
-static const int k_select_count[SS_SELECT_COUNT] = { 4, 4, 2, 2, 3 };
+static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1 };
+static const char *const k_select_keys[SS_SELECT_COUNT] = {
+    "ignore_short", "start_tab", "clock", "week_start", "export_first", "notify_title_id", "auto_backup",
+};
+static const int k_select_default[SS_SELECT_COUNT] = { 1, 0, 0, 0, 0, 0, 0 };
+static const int k_select_count[SS_SELECT_COUNT] = { 4, 4, 2, 2, 3, 2, 6 };
 static const int k_min_secs[4] = { 0, 60, 120, 300 };
 
 static void apply_options(const sl_app *app)
 {
     sl_data_set_options(k_min_secs[app->set.s[SS_MIN_LEN]], app->set.t[ST_GOLDHEN]);
+}
+
+static void flag_file(const char *name, int on)
+{
+    char p[360];
+    snprintf(p, sizeof(p), "%s/%s", sl_store_dir(), name);
+    if (!on)
+        remove(p);
+    else
+    {
+        FILE *f = fopen(p, "w");
+        if (f)
+            fclose(f);
+    }
 }
 
 void sl_app_save_settings(sl_app *app)
@@ -57,17 +74,11 @@ void sl_app_save_settings(sl_app *app)
     }
     if (sl_store_settings_end() != 0)
         sl_toast(app, "Settings could not be saved to %s", sl_store_dir());
-    // The tracker checks for this file before showing "sleepless is tracking".
-    char p[360];
-    snprintf(p, sizeof(p), "%s/no_notify", sl_store_dir());
-    if (app->set.t[ST_NOTIFY])
-        remove(p);
-    else
-    {
-        FILE *f = fopen(p, "w");
-        if (f)
-            fclose(f);
-    }
+    // The tracker checks for these files before showing "sleepless is
+    // tracking": no_notify turns it off, notify_id shows the title id
+    // instead of the game's name.
+    flag_file("no_notify", !app->set.t[ST_NOTIFY]);
+    flag_file("notify_id", app->set.s[SS_NOTIFY_NAME] == 1);
 }
 
 int sl_app_profile_ok(const sl_app *app, int profile)
@@ -155,6 +166,59 @@ void sl_app_init(sl_app *app, const char *version)
     clamp_state(app);
 }
 
+// Days between automatic backups, by the "Automatic USB backups" choice:
+// off, daily, weekly, every 2 weeks, monthly, every 3 months.
+static const int k_backup_days[6] = { 0, 1, 7, 14, 30, 91 };
+
+void sl_app_started(sl_app *app)
+{
+    int every = k_backup_days[app->set.s[SS_AUTO_BACKUP] % 6];
+    const sl_data *d = sl_data_get();
+    if (!every || d->demo)
+        return;
+    // Counted in calendar days, so "daily" means once each day.
+    long last = sl_store_last_backup();
+    long today = sl_day_number(d->today);
+    if (last > 0 && today - sl_day_number(last) < every)
+        return;
+    char why[200], folder[400];
+    int n = sl_backup_write(why, sizeof(why), folder, sizeof(folder));
+    if (n >= 0)
+    {
+        const char *shown = strstr(folder, "/sleepless/");
+        sl_toast(app, "Automatic backup: %d file%s saved to USB%s.", n, n == 1 ? "" : "s", shown ? shown : "");
+    }
+    else if (!d->usb_path[0])
+        sl_toast(app, "An automatic backup is due. Plug in a USB drive and open sleepless again.");
+    else
+        sl_toast(app, "Automatic backup failed: %s", why);
+}
+
+int sl_start_game(sl_app *a, int game)
+{
+    const sl_data *d = sl_data_get();
+    if (game < 0 || game >= d->game_count)
+        return 0;
+    const sl_game *g = &d->games[game];
+    if (g->where == W_UNINSTALLED)
+    {
+        sl_toast(a, "%s is not installed.", g->name);
+        return 0;
+    }
+    if (g->where == W_RETROARCH)
+    {
+        sl_toast(a, "Open RetroArch to play %s.", g->name);
+        return 0;
+    }
+    int rc = sl_plat_launch(g->id);
+    if (rc != 0)
+    {
+        sl_toast(a, "The console did not start %s (error 0x%08x).", g->name, (unsigned)rc);
+        return 0;
+    }
+    return 1;
+}
+
 void sl_toast(sl_app *app, const char *fmt, ...)
 {
     va_list ap;
@@ -183,8 +247,10 @@ void sl_app_hints(sl_canvas *c, const sl_glyph *g, const char *const *labels, in
     for (int i = 0; i < n; i++)
     {
         sl_draw_glyph(c, g[i], x, 1033);
-        int w = sl_draw_text(c, SL_FONT_REGULAR, 15, x + 30, 1034, SL_ALIGN_LEFT, SL_C_TEXT_SOFT, labels[i]);
-        x += 30 + w + 28;
+        // Pill-shaped buttons (R1, OPTIONS) are wider than the round ones.
+        int gw = g[i] == SL_GLYPH_R1 || g[i] == SL_GLYPH_OPTIONS ? 38 : 30;
+        int w = sl_draw_text(c, SL_FONT_REGULAR, 15, x + gw, 1034, SL_ALIGN_LEFT, SL_C_TEXT_SOFT, labels[i]);
+        x += gw + w + 28;
     }
 }
 
@@ -192,6 +258,17 @@ void sl_draw_game_icon2(sl_canvas *c, const sl_game *g, float x, float y, float 
 {
     if (sl_draw_cover(c, g, x, y, size, radius))
         return;
+    if (g->alt_id[0])
+    {
+        // A merged duplicate's cover, when this game has none.
+        static sl_game alt;
+        alt = *g;
+        memcpy(alt.id, g->alt_id, sizeof(alt.id));
+        alt.alt_id[0] = 0;
+        alt.where = W_INTERNAL;
+        if (sl_draw_cover(c, &alt, x, y, size, radius))
+            return;
+    }
     char ini[8];
     unsigned bg, fg;
     sl_game_icon_colors(g->name, ini, sizeof(ini), &bg, &fg);
@@ -418,11 +495,12 @@ static void confirmed(sl_app *app, sl_ui *ui)
     {
     case CONFIRM_DELETE_SESSION:
     case CONFIRM_DELETE_GAME:
+    case CONFIRM_MERGE:
         sl_library_confirmed(app, ui, k.action, k.arg, k.arg_time);
         break;
     case CONFIRM_DELETE_ALL:
     case CONFIRM_RESTORE:
-        sl_settings_confirmed(app, ui, k.action);
+        sl_settings_confirmed(app, ui, k.action, k.arg);
         break;
     default:
         break;

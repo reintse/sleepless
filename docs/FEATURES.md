@@ -20,7 +20,8 @@
   reads them, so time played before sleepless was installed still shows. You can turn this off.
 - **Short launches ignored.** Sessions shorter than 1 minute are left out by default (Off, 1, 2 or
   5 minutes).
-- **Optional notification** "sleepless is tracking …" when a game starts, with the sleepless icon.
+- **Optional notification** "sleepless is tracking …" when a game starts, with the sleepless icon. It
+  names the game, or shows its title ID (like CUSA12345) if you prefer.
 
 ## Library
 
@@ -34,15 +35,22 @@
   sessions tracked, sessions in that period or games played; current or longest daily streak.
 - **Play calendar.** A year of play as a heat map. Choose it with Cross, then move between days to see
   that day's sessions with real start and end times. Weeks start on Monday or Sunday.
-- **Game details.** Title ID, version, size, sessions, first and last played, installed add-ons, saves,
+- **Game details.** Title ID and region (Europe, US and Americas, Japan, Asia, Korea or homebrew, can be
+  turned off), version, size, sessions, first and last played, installed add-ons, saves,
   GoldHEN play count, patch and cheat files, trophies with the three newest unlocks.
 - **Graph view (R1).** The most played games as bars.
+- **Start a game with OPTIONS.** On any list of games (Library, Activity, Trophies, Storage and the
+  Settings app lists), the OPTIONS button starts the highlighted game.
 - **Game options (Triangle):**
-  - **Start game.** Closes sleepless and starts the game.
+  - **Start game.** Starts the game (same as OPTIONS).
   - **Status.** Playing, Completed, Shelved, Abandoned or Backlog, used by the Backloggd export.
   - **Type.** Game, Homebrew tool or System app, to move a title between the filters.
   - **Fix playtime.** Remove a single session that ran by mistake, with a confirmation.
   - **Hide from Library.** It still counts in totals. Undo in Settings.
+  - **Merge a duplicate into this game.** When the same game is listed twice (for example a disc and a
+    digital copy, two regions, or an old entry with only trophies), pick the other one. Its sessions,
+    GoldHEN play counts and trophies then count as one game. Likely duplicates are listed first.
+    Nothing is deleted, and Settings, Data, "Merged games" undoes it.
   - **Delete this game's history.** With a confirmation. The original log is never rewritten, so a
     backup made earlier still has everything.
 
@@ -89,27 +97,30 @@
 
 ## Settings
 
-- **Tracking:** per-user tracking, ignore short sessions, notification on start, GoldHEN's older
+- **Tracking:** per-user tracking, ignore short sessions, notification on start, game name or title ID
+  in the notification, GoldHEN's older
   playtime, hide system apps, the system apps list, hide homebrew tools, the homebrew tools list.
 - **Display:** console name, start tab, 24 or 12-hour clock, first day of the week, background waves,
-  game covers.
+  game covers, game region.
 - **RetroArch:** include RetroArch games, runtime log status, scan again.
 - **Export:** first choice of site, sessions file, folder.
 - **Background tracker:** whether it is running (with its last check-in), how it starts, read the console
   again.
-- **Data:** back up to USB, restore the newest backup (your current files are kept first), show hidden
-  games, delete one game's history, save diagnostics on start, delete all history.
+- **Data:** back up to USB, automatic USB backups (off, daily, weekly, every 2 weeks, monthly or every
+  3 months, made when sleepless opens), restore the newest backup (your current files are kept first),
+  show hidden games, undo merged games, delete one game's history, save diagnostics on start, delete all history.
 - **About:** console name, system software, southbridge, IP address, MAC address, connection (wired or
   Wi-Fi network), CPU temperature, time since the console started, GoldHEN, sleepless version and what
   was read.
 
 ## Everywhere
 
-- **Made for the TV and controller**: one clear highlight, L2/R2 for tabs, Circle to go back.
+- **Made for the TV and controller**: one clear highlight, L2/R2 for tabs, Circle to go back, OPTIONS
+  to start the highlighted game.
 - **Profiles:** pick one user or all users in the top right. The choice is remembered.
 - **Game covers** from the console, saved so uninstalled games keep theirs. Uninstalled games with
   trophies use the trophy icon.
-- **Edits are safe.** The tracker's log is only ever added to. Hides, statuses and deletions are kept
+- **Edits are safe.** The tracker's log is only ever added to. Hides, statuses, merges and deletions are kept
   separately in `edits.txt` and applied when reading.
 - **Settings are saved** and kept between starts.
 - **Diagnostics.** When starting the tracker fails, or when turned on in Settings, a full report goes to a

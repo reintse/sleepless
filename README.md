@@ -25,6 +25,7 @@
 - **Tracks every game you play.** A small tracker runs in the background and writes down when each
   game starts and stops, for each PS4 user. It also works for PS1, PS2 and PSP classics and homebrew.
 - **Keeps your history.** Uninstall a game and its playtime, trophies and cover stay in sleepless.
+  Same game listed twice? Merge the duplicates into one.
 - **Uses what your console already knows.** It reads GoldHEN's own play counts (so time played before
   you installed sleepless still counts), the installed games list, your trophy database, saves,
   RetroArch's runtime logs and your drives. Nothing is sent anywhere.
@@ -32,7 +33,7 @@
 
 | | |
 |---|---|
-| ![Library](docs/images/library.png) **Library**: every game with playtime, a year-long play calendar and per-game details | ![Activity](docs/images/activity.png) **Activity**: sessions, milestones, streaks, trophies and installs as a timeline |
+| ![Library](docs/images/library.png) **Library**: every game with playtime, a year-long play calendar and per-game details (region included); OPTIONS starts a game | ![Activity](docs/images/activity.png) **Activity**: sessions, milestones, streaks, trophies and installs as a timeline |
 | ![Trophies](docs/images/trophies.png) **Trophies**: progress per game and every trophy, with hidden ones revealed on request | ![Storage](docs/images/storage.png) **Storage**: what is using your internal and external drives |
 | ![Export](docs/images/export.png) **Export**: save your history to a USB drive for Backloggd, HowLongToBeat or Playnite, or as a full backup | ![Settings](docs/images/settings.png) **Settings**: what counts as play, filters for system apps and homebrew tools, backups and console info |
 
@@ -72,6 +73,7 @@ main one: a game left suspended in rest mode keeps counting until it is closed.
 | **Triangle** | Game options (Library), change chart (Storage) |
 | **Square** | Change drive (Storage) |
 | **R1** | Switch between list and graph |
+| **OPTIONS** | Start the highlighted game (any list of games) |
 
 The [user guide](docs/USER_GUIDE.md) walks through every tab and setting.
 
@@ -83,10 +85,11 @@ Everything sleepless writes stays on the console, in `/data/sleepless/`:
 |---|---|
 | `sessions.log` | One line when a game starts and one when it stops. The tracker only ever adds to it. |
 | `live/` | A heartbeat for each running game, so a session still ends at the right time after a power cut |
-| `settings.txt`, `edits.txt` | Your settings, and changes you made (hidden games, statuses, deleted sessions) |
-| `titles.txt`, `covers/` | Names and covers of every game seen, so they stay after an uninstall |
+| `settings.txt`, `edits.txt` | Your settings, and changes you made (hidden games, statuses, merged duplicates, deleted sessions) |
+| `titles.txt`, `content_ids.txt`, `covers/` | Names, regions and covers of every game seen, so they stay after an uninstall |
 
-Back these up from **Settings › Data › Back up to USB**. Details are in
+Back these up from **Settings › Data › Back up to USB**, or let sleepless do it daily, weekly, every
+2 weeks, monthly or every 3 months with **Automatic USB backups**. Details are in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
 ## Open source

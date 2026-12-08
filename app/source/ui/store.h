@@ -4,6 +4,7 @@
 //                  the tracker keeps adding to it; deletions are applied when
 //                  it is read.
 //   titles.txt     names of every title seen, so uninstalled games keep them
+//   content_ids.txt  each title's content id (its region), kept the same way
 //   settings.txt   the Settings tab
 // plus backups and exports on a USB drive.
 
@@ -28,9 +29,17 @@ int  sl_store_delete_session(const char *title, uint32_t user, long start);
 // user 0: every user
 int  sl_store_delete_game(const char *title, uint32_t user);
 int  sl_store_delete_all(void);
+// Merged duplicates: FROM's sessions, trophies and play counts count as INTO's.
+// NULL when the title is not merged. into "" undoes a merge.
+const char *sl_store_merged_into(const char *title);
+int  sl_store_set_merge(const char *from, const char *into);
+// The merges in effect. Returns how many.
+int  sl_store_merges(char from[][32], char into[][32], int max);
 
 // Title names
 int  sl_store_title_name(const char *title, char *out, int n);
+int  sl_store_content_id(const char *title, char *out, int n);
+// Saves names and content ids of installed titles.
 void sl_store_remember_titles(const sl_data *d);
 
 // Settings: one "key=value" per line.
@@ -47,5 +56,8 @@ const char *sl_store_dir(void);
 // Latest export or backup time, 0 when none.
 long sl_store_last_export(void);
 void sl_store_note_export(long when);
+// Latest USB backup (by hand or automatic), 0 when none.
+long sl_store_last_backup(void);
+void sl_store_note_backup(long when);
 
 #endif

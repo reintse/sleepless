@@ -151,6 +151,7 @@ static int game_for(sl_data *d, const char *id)
     char name[128];
     init_game(&g, id, sl_store_title_name(id, name, sizeof(name)) ? name : id);
     g.homebrew = strncmp(id, "CUSA", 4) != 0;
+    sl_store_content_id(id, g.content_id, sizeof(g.content_id));
     return sl_data_add_game(d, &g);
 }
 
@@ -275,7 +276,7 @@ static void read_apps(sl_data *d)
 
     // Versions and update times. APP_VER is the installed patch; VERSION the
     // version on the disc or base package.
-    sqlite3_stmt *st = prepare(d, db, "SELECT titleId, key, val FROM tbl_appinfo WHERE key IN ('APP_VER','VERSION','#_mtime','#_size')");
+    sqlite3_stmt *st = prepare(d, db, "SELECT titleId, key, val FROM tbl_appinfo WHERE key IN ('APP_VER','VERSION','#_mtime','#_size','CONTENT_ID')");
     while (st && sqlite3_step(st) == SQLITE_ROW)
     {
         int i = sl_data_find_game(d, col_text(st, 0));
@@ -289,6 +290,8 @@ static void read_apps(sl_data *d)
             snprintf(g->ver, sizeof(g->ver), "%s", val);
         else if (strcmp(key, "#_mtime") == 0)
             g->updated = parse_utc(val);
+        else if (strcmp(key, "CONTENT_ID") == 0 && strlen(val) >= 7 && strlen(val) < sizeof(g->content_id))
+            snprintf(g->content_id, sizeof(g->content_id), "%s", val);
         else if (strcmp(key, "#_size") == 0 && g->bytes <= 0)
             g->bytes = (double)sqlite3_column_int64(st, 2);
     }
@@ -1036,4 +1039,97 @@ void sl_console_apply_kinds(sl_data *d)
         if (k >= K_GAME && k <= K_SYSTEM)
             d->games[i].kind = (sl_kind)k;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Merged duplicates
+
+void sl_console_apply_merges(sl_data *d)
+{
+    int n = d->game_count;
+    if (n < 2)
+        return;
+    int *to = malloc(sizeof(int) * (size_t)n);
+    if (!to)
+        return;
+    int any = 0;
+    for (int i = 0; i < n; i++)
+    {
+        // Follow A into B into C, at most 8 steps, never back to the start.
+        int cur = i;
+        for (int hop = 0; hop < 8; hop++)
+        {
+            const char *next = sl_store_merged_into(d->games[cur].id);
+            int j = next ? sl_data_find_game(d, next) : -1;
+            if (j < 0 || j == i)
+                break;
+            cur = j;
+        }
+        to[i] = cur;
+        any |= cur != i;
+    }
+    if (!any)
+    {
+        free(to);
+        return;
+    }
+    // Two games merged into each other: only one of them goes.
+    for (int i = 0; i < n; i++)
+        if (to[i] != i && to[to[i]] != to[i])
+            to[i] = i;
+
+    for (int i = 0; i < n; i++)
+    {
+        if (to[i] == i)
+            continue;
+        sl_game *from = &d->games[i], *into = &d->games[to[i]];
+        if (from->gh_secs >= 0)
+            into->gh_secs = (into->gh_secs > 0 ? into->gh_secs : 0) + from->gh_secs;
+        if (from->gh_launches >= 0)
+            into->gh_launches = (into->gh_launches > 0 ? into->gh_launches : 0) + from->gh_launches;
+        if (from->ra_last > into->ra_last)
+            into->ra_last = from->ra_last;
+        // Same-sized fields of two different games: plain copies.
+        if (!into->npcomm[0])
+            memcpy(into->npcomm, from->npcomm, sizeof(into->npcomm));
+        if (!into->content_id[0])
+            memcpy(into->content_id, from->content_id, sizeof(into->content_id));
+        if (strcmp(into->name, into->id) == 0 && strcmp(from->name, from->id) != 0)
+            memcpy(into->name, from->name, sizeof(into->name));
+        if (!into->alt_id[0])
+            memcpy(into->alt_id, from->id, sizeof(into->alt_id));
+        into->trophy_sets += from->trophy_sets;
+        into->merged += 1 + from->merged;
+        if (into->status < 0)
+            into->status = from->status;
+    }
+    // New positions once the merged games are taken out.
+    int *pos = malloc(sizeof(int) * (size_t)n);
+    if (!pos)
+    {
+        free(to);
+        return;
+    }
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        pos[i] = to[i] == i ? k++ : -1;
+    for (int i = 0; i < d->session_count; i++)
+    {
+        int g = d->sessions[i].game;
+        if (g >= 0 && g < n)
+            d->sessions[i].game = pos[to[g]];
+    }
+    for (int i = 0; i < d->trophy_set_count; i++)
+    {
+        int g = d->trophy_sets[i].game;
+        if (g >= 0 && g < n)
+            d->trophy_sets[i].game = pos[to[g]];
+    }
+    for (int i = 0; i < n; i++)
+        if (pos[i] >= 0 && pos[i] != i)
+            d->games[pos[i]] = d->games[i];
+    sl_data_log(d, "merged %d duplicate titles", n - k);
+    d->game_count = k;
+    free(pos);
+    free(to);
 }

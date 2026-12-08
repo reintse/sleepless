@@ -469,9 +469,9 @@ void sl_activity_draw(sl_app *a, sl_ui *ui)
     else
         draw_feed(a, ui);
     draw_side(a, c);
-    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE };
-    static const char *const labels[] = { "Open game", "Back" };
-    sl_app_hints(c, g, labels, 2);
+    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_OPTIONS };
+    static const char *const labels[] = { "Open game", "Back", "Start game" };
+    sl_app_hints(c, g, labels, ui->focus >= ID_EVENT0 && ui->focus < ID_EVENT0 + MAX_EVENTS ? 3 : 2);
 }
 
 int sl_activity_input(sl_app *a, sl_ui *ui, sl_input in)
@@ -481,6 +481,17 @@ int sl_activity_input(sl_app *a, sl_ui *ui, sl_input in)
     {
         a->act.graph = !a->act.graph;
         a->act.scroll = 0;
+        return 1;
+    }
+    if (in == SL_IN_OPTIONS)
+    {
+        // Start the highlighted game, as in the Library.
+        if (f >= ID_EVENT0 && f < ID_EVENT0 + MAX_EVENTS)
+        {
+            int n = build_events(a, g_ev), i = f - ID_EVENT0;
+            if (i < n && g_ev[i].game >= 0)
+                sl_start_game(a, g_ev[i].game);
+        }
         return 1;
     }
     if (f >= ID_EVENT0 && f < ID_EVENT0 + MAX_EVENTS && (in == SL_IN_UP || in == SL_IN_DOWN))

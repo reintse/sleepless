@@ -70,6 +70,15 @@ static void local_parts(long t, int *y, int *mo, int *d, int *h, int *mi, int *d
     *dow = (lt.tm_wday + 6) % 7;   // Monday = 0
 }
 
+long sl_day_number(long t)
+{
+    time_t tt = (time_t)t;
+    struct tm *lt = localtime(&tt);
+    if (!lt)
+        return t / 86400;
+    return sl_days_from_civil(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday);
+}
+
 static long local_midnight(long t)
 {
     int y, mo, d, h, mi, dow;
@@ -203,6 +212,23 @@ void sl_data_log(sl_data *d, const char *fmt, ...)
     }
 }
 
+const char *sl_region_of(const sl_game *g)
+{
+    // The first two letters of the content id say which PlayStation Store
+    // the game is from. Homebrew packages use IV (or other made-up ones).
+    static const struct { const char *code, *name; } k[] = {
+        { "UP", "US and Americas" }, { "EP", "Europe" }, { "JP", "Japan" },
+        { "HP", "Asia" }, { "KP", "Korea" }, { "IP", "Sony internal" }, { "IV", "Homebrew" },
+    };
+    const char *c = g->content_id;
+    if (strlen(c) < 7 || c[6] != '-')
+        return NULL;
+    for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++)
+        if (c[0] == k[i].code[0] && c[1] == k[i].code[1])
+            return k[i].name;
+    return g->homebrew ? "Homebrew" : NULL;
+}
+
 int sl_data_find_game(const sl_data *d, const char *id)
 {
     for (int i = 0; i < d->game_count; i++)
@@ -328,9 +354,13 @@ static void load(void)
         g_data.games[i].kind = g_data.games[i].kind_default = sl_kind_guess(&g_data.games[i]);
 #ifdef __PS4__
     sl_console_apply_kinds(&g_data);
+    sl_console_apply_merges(&g_data);
 #else
     if (g_root)
+    {
         sl_console_apply_kinds(&g_data);
+        sl_console_apply_merges(&g_data);
+    }
 #endif
     if (g_data.session_count > 1)
         qsort(g_data.sessions, (size_t)g_data.session_count, sizeof(sl_session), cmp_session);

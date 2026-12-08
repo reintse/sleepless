@@ -239,6 +239,93 @@ static bool game_folder(const char *name, char *title_out)
     return true;
 }
 
+// Reads up to n - 1 bytes of a file. Returns the length, or -1.
+static char g_file_buf[65536];
+static int read_small(const char *path, char *buf, int n)
+{
+    int fd = sceKernelOpen(path, SL_O_RDONLY, 0);
+    if (fd < 0)
+        return -1;
+    int len = 0;
+    while (len < n - 1)
+    {
+        int r = (int)sceKernelRead(fd, buf + len, (size_t)(n - 1 - len));
+        if (r <= 0)
+            break;
+        len += r;
+    }
+    sceKernelClose(fd);
+    buf[len] = 0;
+    return len;
+}
+
+static uint32_t le32(const unsigned char *p) { return p[0] | p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+// TITLE from a param.sfo.
+static bool sfo_title(const char *path, char *out, int n)
+{
+    int len = read_small(path, g_file_buf, sizeof(g_file_buf));
+    const unsigned char *b = (const unsigned char *)g_file_buf;
+    if (len < 20 || memcmp(b, "\0PSF", 4) != 0)
+        return false;
+    uint32_t keys = le32(b + 8), data = le32(b + 12), count = le32(b + 16);
+    for (uint32_t i = 0; i < count && i < 256; i++)
+    {
+        uint32_t e = 20 + i * 16;
+        if (e + 16 > (uint32_t)len)
+            break;
+        uint32_t key = keys + (b[e] | b[e + 1] << 8);
+        uint32_t vlen = le32(b + e + 4), voff = data + le32(b + e + 12);
+        if (key + 6 > (uint32_t)len || memcmp(b + key, "TITLE", 6) != 0)
+            continue;
+        if (voff >= (uint32_t)len || vlen == 0 || voff + vlen > (uint32_t)len)
+            return false;
+        int k = (int)vlen < n ? (int)vlen : n - 1;
+        memcpy(out, b + voff, (size_t)k);
+        out[k] = 0;
+        for (int j = 0; out[j]; j++)
+            if (out[j] == '\n' || out[j] == '\r')
+                out[j] = ' ';
+        return out[0] != 0;
+    }
+    return false;
+}
+
+// The game's name: from its param.sfo, else from the names sleepless saved
+// in titles.txt ("ID|name" lines, newest last).
+static bool game_name(const char *title, char *out, int n)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "/system_data/priv/appmeta/%s/param.sfo", title);
+    if (sfo_title(path, out, n))
+        return true;
+    snprintf(path, sizeof(path), "/user/appmeta/%s/param.sfo", title);
+    if (sfo_title(path, out, n))
+        return true;
+    int len = read_small(SL_DIR "/titles.txt", g_file_buf, sizeof(g_file_buf));
+    bool found = false;
+    size_t tl = strlen(title);
+    for (int i = 0; i < len;)
+    {
+        int end = i;
+        while (end < len && g_file_buf[end] != '\n')
+            end++;
+        if ((size_t)(end - i) > tl + 1 && memcmp(g_file_buf + i, title, tl) == 0 && g_file_buf[i + tl] == '|')
+        {
+            int k = end - i - (int)tl - 1;
+            if (k > n - 1)
+                k = n - 1;
+            memcpy(out, g_file_buf + i + tl + 1, (size_t)k);
+            out[k] = 0;
+            if (k > 0 && out[k - 1] == '\r')
+                out[k - 1] = 0;
+            found = out[0] != 0;
+        }
+        i = end + 1;
+    }
+    return found;
+}
+
 static int32_t current_user(void)
 {
     int32_t u = -1;
@@ -269,9 +356,17 @@ static void game_started(const char *title)
             sceKernelClose(quiet);
         else
         {
-            char msg[96];
-            snprintf(msg, sizeof(msg), "sleepless is tracking %s", title);
+            // Settings, Tracking, "Name in the notification": notify_id
+            // shows the title id, otherwise the game's name when it is found.
+            char name[128], msg[200];
+            int by_id = sceKernelOpen(SL_DIR "/notify_id", SL_O_RDONLY, 0);
+            if (by_id >= 0)
+                sceKernelClose(by_id);
+            if (by_id >= 0 || !game_name(title, name, sizeof(name)))
+                snprintf(name, sizeof(name), "%s", title);
+            snprintf(msg, sizeof(msg), "sleepless is tracking %s", name);
             notify(msg);
+            trace("watcher: notification sent for %s", title);
         }
 #endif
         return;

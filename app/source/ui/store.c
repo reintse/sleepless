@@ -37,12 +37,13 @@ static int append_line(const char *name, const char *line)
 // ---------------------------------------------------------------------------
 // Edits
 
-typedef enum { E_HIDE, E_STATUS, E_KIND, E_DELSESSION, E_DELGAME, E_DELALL } edit_kind;
+typedef enum { E_HIDE, E_STATUS, E_KIND, E_DELSESSION, E_DELGAME, E_DELALL, E_MERGE } edit_kind;
 
 typedef struct
 {
     edit_kind kind;
     char title[32];
+    char into[32];  // merge: the game it was merged into, "" when undone
     uint32_t user;
     long when;      // session start, or "before" time for deletions
     int value;
@@ -67,8 +68,12 @@ static void add_edit(const edit *e)
 
 static int parse_edit(const char *line, edit *e)
 {
-    char kind[16], a[32] = "", b[32] = "", c[32] = "";
+    char kind[16], a[32] = "", b[32] = "", c[32] = "", clean[256];
     memset(e, 0, sizeof(*e));
+    // Without the line end, so the last field is clean.
+    snprintf(clean, sizeof(clean), "%s", line);
+    clean[strcspn(clean, "\r\n")] = 0;
+    line = clean;
     int n = sscanf(line, "%15[^|]|%31[^|]|%31[^|]|%31[^|\r\n]", kind, a, b, c);
     if (n < 2)
         return 0;
@@ -103,6 +108,14 @@ static int parse_edit(const char *line, edit *e)
         snprintf(e->title, sizeof(e->title), "%s", a);
         e->user = (uint32_t)strtoul(b, NULL, 16);
         e->when = strtol(c, NULL, 10);
+    }
+    else if (strcmp(kind, "merge") == 0)
+    {
+        // merge|FROM|INTO, or merge|FROM| to undo it
+        e->kind = E_MERGE;
+        snprintf(e->title, sizeof(e->title), "%s", a);
+        if (n >= 3)
+            snprintf(e->into, sizeof(e->into), "%s", b);
     }
     else if (strcmp(kind, "delall") == 0)
     {
@@ -139,19 +152,52 @@ static int save_edit(const char *line)
     return 0;
 }
 
+// The title and every game it was merged into (A into B, B into C...).
+#define CHAIN_MAX 8
+static int merge_chain(const char *title, char chain[CHAIN_MAX][32])
+{
+    int n = 0;
+    snprintf(chain[n++], 32, "%s", title);
+    while (n < CHAIN_MAX)
+    {
+        const char *next = sl_store_merged_into(chain[n - 1]);
+        if (!next)
+            break;
+        int seen = 0;
+        for (int k = 0; k < n; k++)
+            seen |= strcmp(chain[k], next) == 0;
+        if (seen)
+            break;
+        snprintf(chain[n++], 32, "%s", next);
+    }
+    return n;
+}
+
+static int in_chain(const char *title, char chain[CHAIN_MAX][32], int n)
+{
+    for (int k = 0; k < n; k++)
+        if (strcmp(chain[k], title) == 0)
+            return 1;
+    return 0;
+}
+
 int sl_store_session_deleted(const char *title, uint32_t user, long start)
 {
+    // A session of a merged game is also removed by deletions made on the
+    // game it was merged into.
+    char chain[CHAIN_MAX][32];
+    int cn = merge_chain(title, chain);
     for (int i = 0; i < g_edit_n; i++)
     {
         const edit *e = &g_edits[i];
         switch (e->kind)
         {
         case E_DELSESSION:
-            if (strcmp(e->title, title) == 0 && e->user == user && labs(e->when - start) <= 2)
+            if (in_chain(e->title, chain, cn) && e->user == user && labs(e->when - start) <= 2)
                 return 1;
             break;
         case E_DELGAME:
-            if (strcmp(e->title, title) == 0 && (e->user == 0 || e->user == user) && start < e->when)
+            if (in_chain(e->title, chain, cn) && (e->user == 0 || e->user == user) && start < e->when)
                 return 1;
             break;
         case E_DELALL:
@@ -183,6 +229,44 @@ int sl_store_set_kind(const char *title, int kind)
     char line[96];
     snprintf(line, sizeof(line), "kind|%s|%d", title, kind);
     return save_edit(line);
+}
+
+const char *sl_store_merged_into(const char *title)
+{
+    const char *into = NULL;
+    for (int i = 0; i < g_edit_n; i++)
+        if (g_edits[i].kind == E_MERGE && strcmp(g_edits[i].title, title) == 0)
+            into = g_edits[i].into[0] ? g_edits[i].into : NULL;
+    return into;
+}
+
+int sl_store_set_merge(const char *from, const char *into)
+{
+    if (strchr(from, '|') || strchr(into, '|') || strcmp(from, into) == 0)
+        return -1;
+    char line[96];
+    snprintf(line, sizeof(line), "merge|%s|%s", from, into);
+    return save_edit(line);
+}
+
+int sl_store_merges(char from[][32], char into[][32], int max)
+{
+    int n = 0;
+    for (int i = 0; i < g_edit_n && n < max; i++)
+    {
+        if (g_edits[i].kind != E_MERGE || !g_edits[i].into[0])
+            continue;
+        // Only the latest edit of each title counts.
+        int later = 0;
+        for (int j = i + 1; j < g_edit_n && !later; j++)
+            later = g_edits[j].kind == E_MERGE && strcmp(g_edits[j].title, g_edits[i].title) == 0;
+        if (later)
+            continue;
+        snprintf(from[n], 32, "%s", g_edits[i].title);
+        snprintf(into[n], 32, "%s", g_edits[i].into);
+        n++;
+    }
+    return n;
 }
 
 int sl_store_hidden_count(void)
@@ -252,76 +336,87 @@ int sl_store_delete_all(void)
 }
 
 // ---------------------------------------------------------------------------
-// Title names
+// Title names (titles.txt) and content ids (content_ids.txt): "ID|value"
+// lines, newest last, so uninstalled games keep them.
 
-typedef struct { char id[32]; char name[128]; } title_name;
+typedef struct { char id[32]; char value[128]; } id_value;
+typedef struct { const char *file; id_value *v; int n, cap, loaded; } id_file;
 
-static title_name *g_titles;
-static int g_title_n, g_titles_loaded;
+static id_file g_titles = { "titles.txt", NULL, 0, 0, 0 };
+static id_file g_cids = { "content_ids.txt", NULL, 0, 0, 0 };
 
-static void load_titles(void)
+static void load_ids(id_file *t)
 {
-    if (g_titles_loaded)
+    if (t->loaded)
         return;
-    g_titles_loaded = 1;
-    g_title_n = 0;
+    t->loaded = 1;
+    t->n = 0;
     char p[360];
-    path(p, sizeof(p), "titles.txt");
+    path(p, sizeof(p), t->file);
     FILE *f = fopen(p, "r");
     if (!f)
         return;
     char line[256];
-    int cap = 0;
     while (fgets(line, sizeof(line), f))
     {
         line[strcspn(line, "\r\n")] = 0;
         char *bar = strchr(line, '|');
         if (!bar || bar == line || !bar[1] || bar - line >= 32)
             continue;
-        if (g_title_n == cap)
+        if (t->n == t->cap)
         {
-            cap = cap ? cap * 2 : 128;
-            title_name *t = realloc(g_titles, sizeof(title_name) * (size_t)cap);
-            if (!t)
+            int cap = t->cap ? t->cap * 2 : 128;
+            id_value *v = realloc(t->v, sizeof(id_value) * (size_t)cap);
+            if (!v)
                 break;
-            g_titles = t;
+            t->v = v;
+            t->cap = cap;
         }
-        title_name *t = &g_titles[g_title_n++];
-        snprintf(t->id, sizeof(t->id), "%.*s", (int)(bar - line), line);
-        snprintf(t->name, sizeof(t->name), "%s", bar + 1);
+        id_value *e = &t->v[t->n++];
+        snprintf(e->id, sizeof(e->id), "%.*s", (int)(bar - line), line);
+        snprintf(e->value, sizeof(e->value), "%s", bar + 1);
     }
     fclose(f);
 }
 
-int sl_store_title_name(const char *title, char *out, int n)
+static int find_id(id_file *t, const char *id, char *out, int n)
 {
-    load_titles();
-    for (int i = g_title_n - 1; i >= 0; i--)
-        if (strcmp(g_titles[i].id, title) == 0)
+    load_ids(t);
+    for (int i = t->n - 1; i >= 0; i--)
+        if (strcmp(t->v[i].id, id) == 0)
         {
-            snprintf(out, (size_t)n, "%s", g_titles[i].name);
+            snprintf(out, (size_t)n, "%s", t->v[i].value);
             return 1;
         }
     return 0;
 }
 
+static void remember_id(id_file *t, const char *id, const char *value)
+{
+    char known[128];
+    if (!value[0] || (find_id(t, id, known, sizeof(known)) && strcmp(known, value) == 0))
+        return;
+    if (strchr(value, '\n') || strchr(id, '|') || strlen(id) >= 32)
+        return;
+    char line[200];
+    snprintf(line, sizeof(line), "%s|%s", id, value);
+    if (append_line(t->file, line) == 0)
+        t->loaded = 0;   // read again next time
+}
+
+int sl_store_title_name(const char *title, char *out, int n) { return find_id(&g_titles, title, out, n); }
+int sl_store_content_id(const char *title, char *out, int n) { return find_id(&g_cids, title, out, n); }
+
 void sl_store_remember_titles(const sl_data *d)
 {
-    load_titles();
     for (int i = 0; i < d->game_count; i++)
     {
         const sl_game *g = &d->games[i];
-        if (g->sys || g->where == W_UNINSTALLED || g->where == W_RETROARCH || strcmp(g->id, g->name) == 0)
+        if (g->sys || g->where == W_UNINSTALLED || g->where == W_RETROARCH)
             continue;
-        char known[128];
-        if (sl_store_title_name(g->id, known, sizeof(known)) && strcmp(known, g->name) == 0)
-            continue;
-        if (strchr(g->name, '\n') || strchr(g->id, '|'))
-            continue;
-        char line[200];
-        snprintf(line, sizeof(line), "%s|%s", g->id, g->name);
-        if (append_line("titles.txt", line) == 0)
-            g_titles_loaded = 0;   // read again next time
+        if (strcmp(g->id, g->name) != 0)
+            remember_id(&g_titles, g->id, g->name);
+        remember_id(&g_cids, g->id, g->content_id);
     }
 }
 
@@ -407,14 +502,15 @@ int sl_store_settings_end(void)
 void sl_store_forget(void)
 {
     g_set_loaded = 0;
-    g_titles_loaded = 0;
+    g_titles.loaded = 0;
+    g_cids.loaded = 0;
     sl_store_load_edits();
 }
 
-long sl_store_last_export(void)
+static long read_time(const char *name)
 {
     char p[360];
-    path(p, sizeof(p), "last_export.txt");
+    path(p, sizeof(p), name);
     FILE *f = fopen(p, "r");
     if (!f)
         return 0;
@@ -425,11 +521,11 @@ long sl_store_last_export(void)
     return t;
 }
 
-void sl_store_note_export(long when)
+static void write_time(const char *name, long when)
 {
     char p[360];
     mkdir(sl_store_dir(), 0777);
-    path(p, sizeof(p), "last_export.txt");
+    path(p, sizeof(p), name);
     FILE *f = fopen(p, "w");
     if (f)
     {
@@ -437,3 +533,8 @@ void sl_store_note_export(long when)
         fclose(f);
     }
 }
+
+long sl_store_last_export(void) { return read_time("last_export.txt"); }
+void sl_store_note_export(long when) { write_time("last_export.txt", when); }
+long sl_store_last_backup(void) { return read_time("last_backup.txt"); }
+void sl_store_note_backup(long when) { write_time("last_backup.txt", when); }

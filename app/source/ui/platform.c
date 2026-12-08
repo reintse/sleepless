@@ -125,14 +125,22 @@ int sl_plat_drive_space(const char *path, double *total, double *free_bytes, cha
     return 0;
 }
 
+// The launch settings the system expects (LncAppParam, 32 bytes, as other
+// open source launchers like Itemzflow use it). 0.18 had a shorter struct with
+// crash_report and check_flag at the wrong places, so the system read the
+// launch flags from past its end; that could reboot the console.
 typedef struct
 {
     uint32_t size;
-    int32_t  user_id;
-    int32_t  app_attr;
-    int32_t  enable_crash_report;
-    uint64_t check_flag;
+    uint32_t user_id;
+    uint32_t app_opt;
+    uint64_t crash_report;      // 8-byte aligned: starts at byte 16
+    uint32_t check_flag;
 } launch_param;
+
+_Static_assert(sizeof(launch_param) == 32, "launch_param must match the system's layout");
+
+#define LAUNCH_SKIP_SYSTEM_UPDATE_CHECK 2
 
 // The toolchain header declares this as "void f()", but the real call takes
 // (title id, argv, param) and returns an error code, so call it through the
@@ -141,10 +149,20 @@ typedef int (*launch_fn)(const char *title_id, const char *argv[], launch_param 
 
 int sl_plat_launch(const char *title_id)
 {
+    // The user holding the controller now, like the home screen does.
+    int32_t user = -1;
+    user_service();
+    if (sceUserServiceGetForegroundUser(&user) != 0 || user <= 0)
+        user = (int32_t)sl_plat_initial_user();
+    if (user <= 0)
+        return -2;
     launch_param p;
     memset(&p, 0, sizeof(p));
     p.size = sizeof(p);
-    p.user_id = (int32_t)sl_plat_initial_user();
+    p.user_id = (uint32_t)user;
+    p.app_opt = 0;
+    p.crash_report = 0;
+    p.check_flag = LAUNCH_SKIP_SYSTEM_UPDATE_CHECK;
     launch_fn fn = (launch_fn)(void (*)(void))sceSystemServiceLaunchApp;
     return fn(title_id, NULL, &p);
 }

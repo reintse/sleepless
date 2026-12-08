@@ -127,6 +127,9 @@ void sl_load_demo(sl_data *d)
         g.where = k_games[i].where;
         g.sys = k_games[i].sys;
         snprintf(g.ver, sizeof(g.ver), "%s", k_games[i].ver);
+        // Example content ids: a mix of regions.
+        static const char *const regions[] = { "EP9000", "UP1004", "EP9000", "UP9000", "JP9000" };
+        snprintf(g.content_id, sizeof(g.content_id), "%s-%.9s_00-EXAMPLE000000000", regions[i % 5], g.id);
         g.bytes = k_games[i].gb * 1e9;
         g.installed = g.where == W_UNINSTALLED ? 0 : d->today - (40 + i * 23) * 86400L;
         g.addons = k_games[i].addons;
