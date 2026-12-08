@@ -1,0 +1,25 @@
+// What only the console can tell: user names, the console's name, the system
+// software version, free space on drives, and starting a game. The desktop
+// preview gets stand-ins (see platform.c), so the screens can be checked there.
+
+#ifndef SL_UI_PLATFORM_H
+#define SL_UI_PLATFORM_H
+
+#include <stdint.h>
+
+// The user's name, or "" when the console won't say.
+void sl_plat_user_name(uint32_t id, char *out, int n);
+// The user who opened sleepless, or 0.
+uint32_t sl_plat_initial_user(void);
+void sl_plat_console_name(char *out, int n);        // "" when unknown
+void sl_plat_firmware(char *out, int n);            // "13.02", "" when unknown
+// Size and free space of the drive holding `path`. Returns 0 on success.
+int  sl_plat_drive_space(const char *path, double *total, double *free_bytes, char *fs_type, int fs_n);
+// Starts a game or app. Returns 0 when the console accepted it.
+int  sl_plat_launch(const char *title_id);
+// Root of the console's files: "" on the PS4, a folder laid out like the
+// console's on the desktop.
+const char *sl_plat_root(void);
+void sl_plat_set_root(const char *root);
+
+#endif

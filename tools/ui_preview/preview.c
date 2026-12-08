@@ -8,6 +8,11 @@
 //   tools/ui_preview/preview out.ppm [button ...]
 //
 // Buttons: up down left right x o tri sq l1 r1 l2 r2 options.
+//
+// With SL_ROOT set to a folder laid out like the console (user/home/...,
+// system_data/priv/mms/app.db, data/GoldHEN/..., data/sleepless/...), the
+// preview reads those files the way the PS4 does; otherwise it shows example
+// data. SL_LOG=1 prints what was read.
 // For example "r2 r2" opens the Trophies tab, "down down x" presses what is
 // two steps below the starting focus.
 
@@ -17,6 +22,7 @@
 #include "../../app/source/ui/theme.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int write_ppm(const sl_canvas *c, const char *path)
@@ -61,9 +67,13 @@ int main(int argc, char **argv)
     sl_canvas c;
     if (sl_canvas_init(&c, SL_SCREEN_W, SL_SCREEN_H) != 0)
         return 1;
+    if (getenv("SL_ROOT"))
+        sl_data_set_root(getenv("SL_ROOT"));
     static sl_app app;
     static sl_ui ui;
-    sl_app_init(&app);
+    sl_app_init(&app, "0.16 (preview)");
+    if (getenv("SL_LOG"))
+        fputs(sl_data_get()->load_log, stderr);
     ui.c = &c;
     sl_app_draw(&app, &ui);
     for (int i = 2; i < argc; i++)

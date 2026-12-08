@@ -1,12 +1,13 @@
-// sleepless test build 0.15
+// sleepless test build 0.16
 //
-// This build has no screen of its own yet. When you open it, it:
+// When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
 //   2. arms the tracker: asks GoldHEN to load it into the PS4 home screen
 //      process, where it watches which games run until the next restart,
 //   3. copies diagnostic files to a USB drive, if one is plugged in,
-//   4. reports what happened with PS4 notifications and a report.txt.
-// Then it waits; close it with the PS button.
+//   4. reports what happened with PS4 notifications and a report.txt,
+//   5. reads the console's games, trophies, play counts and the tracker's
+//      sessions, and shows them (ui/). Close it with the PS button.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,8 +23,9 @@
 #include <orbis/libkernel.h>
 
 #include "ui_main.h"
+#include "ui/data.h"
 
-#define SL_VERSION      "0.15 (test)"
+#define SL_VERSION      "0.16 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -46,6 +48,8 @@
 // last attempt crashed the PS4, so sleepless does not try again on its own.
 #define SL_ARMING       SL_DIR "/arming_in_progress.txt"
 #define SL_TRACE_FILE   SL_DIR "/plugin_trace.log"
+// Exists only while the console's data is being read for the screens.
+#define SL_READING      SL_DIR "/reading_console.txt"
 
 // ---------------------------------------------------------------------------
 // GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
@@ -903,6 +907,12 @@ int main(void)
     }
 
     make_dirs(SL_DIR);
+    if (file_exists(SL_READING))
+    {
+        report("\nLast time sleepless closed while reading the console's data for the screens.\n");
+        notify("Last time sleepless stopped while reading your games and trophies. Details are in the USB report.");
+        unlink(SL_READING);
+    }
     cleanup_old_install();
     if (watcher_age() < 0 || watcher_age() >= 60)
         recover_sessions();
@@ -933,7 +943,8 @@ int main(void)
     }
 
     char usb[32];
-    if (find_usb(usb, sizeof(usb)))
+    int usb_ok = find_usb(usb, sizeof(usb)) != NULL;
+    if (usb_ok)
     {
         if (g_probe)
         {
@@ -962,9 +973,26 @@ int main(void)
     }
     write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
 
+    // Read what the screens show (after the diagnostics, so they are saved even
+    // if this goes wrong). A marker file tells the next start if it crashed.
+    {
+        write_text(SL_READING, "reading\n", 8);
+        const sl_data *d = sl_data_get();
+        unlink(SL_READING);
+        report("\n== Data for the screens ==\n%s", d->load_log);
+        write_text(SL_DIR "/data_read.txt", d->load_log, strlen(d->load_log));
+        if (usb_ok)
+        {
+            char p[128];
+            snprintf(p, sizeof(p), "%s/" DIAG_NAME "/data_read.txt", usb);
+            write_text(p, d->load_log, strlen(d->load_log));
+        }
+        write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
+    }
+
     // Show the Library screen (example data for now). If the window cannot be
     // set up, stay open quietly until closed with the PS button, as before.
-    int ui = sl_ui_run();
+    int ui = sl_ui_run(SL_VERSION);
     report("\nScreen could not start (%d)\n", ui);
     write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
     for (;;)

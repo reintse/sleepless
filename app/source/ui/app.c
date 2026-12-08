@@ -4,8 +4,10 @@
 #include "app.h"
 #include "chrome.h"
 #include "font.h"
+#include "store.h"
 #include "theme.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,33 +15,143 @@ static const char *const k_tab_names[TAB_COUNT] = {
     "Library", "Activity", "Trophies", "Storage", "Export", "Settings"
 };
 
-void sl_app_init(sl_app *app)
+const char *const sl_status_names[SL_STATUS_COUNT] = { "Playing", "Completed", "Shelved", "Abandoned", "Backlog" };
+
+// Saved settings, by name, so new ones can be added without breaking old files.
+static const char *const k_toggle_keys[ST_TOGGLE_COUNT] = {
+    "per_user", "goldhen_time", "hide_system_apps", "background_waves", "retroarch", "export_sessions", "game_icons",
+};
+static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1 };
+static const char *const k_select_keys[SS_SELECT_COUNT] = { "ignore_short", "start_tab", "clock", "week_start", "export_first" };
+static const int k_select_default[SS_SELECT_COUNT] = { 1, 0, 0, 0, 0 };
+static const int k_select_count[SS_SELECT_COUNT] = { 4, 4, 2, 2, 3 };
+static const int k_min_secs[4] = { 0, 60, 120, 300 };
+
+static void apply_options(const sl_app *app)
+{
+    sl_data_set_options(k_min_secs[app->set.s[SS_MIN_LEN]], app->set.t[ST_GOLDHEN]);
+}
+
+void sl_app_save_settings(sl_app *app)
+{
+    sl_store_settings_begin();
+    for (int i = 0; i < ST_TOGGLE_COUNT; i++)
+        sl_store_settings_put(k_toggle_keys[i], app->set.t[i]);
+    for (int i = 0; i < SS_SELECT_COUNT; i++)
+        sl_store_settings_put(k_select_keys[i], app->set.s[i]);
+    const sl_data *d = sl_data_get();
+    // The profile is kept by user id, so it survives users being added.
+    sl_store_settings_put("profile_user", app->profile < d->user_count ? (int)d->users[app->profile].id : 0);
+    sl_store_settings_put("library_sort", app->lib.sort);
+    sl_store_settings_put("activity_show", app->act.type);
+    sl_store_settings_put("storage_chart", app->sto.chart);
+    for (int i = 0; i < 4; i++)
+    {
+        char key[32];
+        snprintf(key, sizeof(key), "export_target_%d", i);
+        sl_store_settings_put(key, app->exp.target[i]);
+        snprintf(key, sizeof(key), "export_option_%d", i);
+        sl_store_settings_put(key, app->exp.opt[i]);
+    }
+    if (sl_store_settings_end() != 0)
+        sl_toast(app, "Settings could not be saved to %s", sl_store_dir());
+}
+
+int sl_app_profile_ok(const sl_app *app, int profile)
+{
+    int all = sl_profile_all();
+    if (profile == all)
+        return 1;
+    return app->set.t[ST_PER_USER] && profile >= 0 && profile < all;
+}
+
+static void clamp_state(sl_app *app)
+{
+    const sl_data *d = sl_data_get();
+    if (!sl_app_profile_ok(app, app->profile))
+        app->profile = sl_profile_all();
+    if (app->lib.sel >= d->game_count)
+        app->lib.sel = -1;
+    if (app->lib.hi < 0 || app->lib.hi >= SL_DAYS)
+        app->lib.hi = SL_DAYS - 1;
+}
+
+void sl_app_reload(sl_app *app)
+{
+    // Keep the selected game by title id across the reload.
+    char sel[32] = "";
+    const sl_data *d = sl_data_get();
+    if (app->lib.sel >= 0 && app->lib.sel < d->game_count)
+        snprintf(sel, sizeof(sel), "%s", d->games[app->lib.sel].id);
+    uint32_t user = app->profile < d->user_count ? d->users[app->profile].id : 0;
+    apply_options(app);
+    sl_data_reload();
+    d = sl_data_get();
+    app->lib.sel = sel[0] ? sl_data_find_game(d, sel) : -1;
+    app->profile = d->user_count;
+    for (int i = 0; i < d->user_count; i++)
+        if (d->users[i].id == user && user)
+            app->profile = i;
+    clamp_state(app);
+}
+
+void sl_app_init(sl_app *app, const char *version)
 {
     memset(app, 0, sizeof(*app));
-    app->tab = TAB_LIBRARY;
-    app->profile = SL_PROFILE_VILLE;
+    app->version = version ? version : "";
+    for (int i = 0; i < ST_TOGGLE_COUNT; i++)
+        app->set.t[i] = sl_store_setting(k_toggle_keys[i], k_toggle_default[i]) ? 1 : 0;
+    for (int i = 0; i < SS_SELECT_COUNT; i++)
+    {
+        int v = sl_store_setting(k_select_keys[i], k_select_default[i]);
+        app->set.s[i] = v >= 0 && v < k_select_count[i] ? v : k_select_default[i];
+    }
+    apply_options(app);
+    const sl_data *d = sl_data_get();
+
+    app->tab = (sl_tab_id)app->set.s[SS_START];
     app->hour = 23;
     app->minute = 50;
+    app->profile = sl_data_initial_profile();
+    uint32_t saved = (uint32_t)sl_store_setting("profile_user", -1);
+    if (saved != (uint32_t)-1)
+    {
+        app->profile = d->user_count;
+        for (int i = 0; i < d->user_count; i++)
+            if (d->users[i].id == saved && saved)
+                app->profile = i;
+    }
 
-    app->lib.sel = G_BB;
-    app->lib.hide_sys = 1;
+    app->lib.sel = -1;      // the first game in the list
     app->lib.hi = SL_DAYS - 1;
     app->lib.range = 14;
-    static const int status[G_COUNT] = { 0, 0, 1, 2, 1, 0, 1, 2, 4, 4, 4, 0 };
-    // Playing, Completed, Shelved, Abandoned, Backlog (as in the mockup)
-    memcpy(app->lib.status, status, sizeof(status));
-
+    app->lib.sort = sl_store_setting("library_sort", 0) % 3;
+    app->act.type = sl_store_setting("activity_show", 0) % 5;
+    app->sto.chart = sl_store_setting("storage_chart", 0) % 4;
     app->tro.range = 14;
+    for (int i = 0; i < 4; i++)
+    {
+        char key[32];
+        snprintf(key, sizeof(key), "export_target_%d", i);
+        app->exp.target[i] = sl_store_setting(key, i == 0 || i == 3) ? 1 : 0;
+        snprintf(key, sizeof(key), "export_option_%d", i);
+        app->exp.opt[i] = sl_store_setting(key, i == 0 || i == 1 || i == 3) ? 1 : 0;
+    }
+    app->exp.opt[3] = app->set.t[ST_LOG];
+    clamp_state(app);
+}
 
-    app->exp.target[0] = app->exp.target[1] = app->exp.target[3] = 1;
-    app->exp.opt[0] = app->exp.opt[1] = app->exp.opt[3] = 1;
+void sl_toast(sl_app *app, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(app->toast, sizeof(app->toast), fmt, ap);
+    va_end(ap);
+}
 
-    int on[] = { ST_PER_USER, ST_REST, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_AUTOSTART, ST_ICONS,
-                 ST_CLASSIC, ST_SCAN_OPEN, ST_SCAN_BOOT, ST_SCAN_EXIT };
-    for (size_t i = 0; i < sizeof(on) / sizeof(on[0]); i++)
-        app->set.t[on[i]] = 1;
-    app->set.s[SS_MIN_LEN] = 2;      // 2 minutes
-    app->set.s[SS_SCAN_EVERY] = 2;   // 30 minutes
+void sl_app_clock(const sl_app *app, long t, char *out, int n)
+{
+    sl_clock_label(t, app->set.s[SS_CLOCK] == 1, out, n);
 }
 
 // ---------------------------------------------------------------------------
@@ -64,9 +176,9 @@ void sl_app_hints(sl_canvas *c, const sl_glyph *g, const char *const *labels, in
 
 void sl_draw_game_icon2(sl_canvas *c, const char *name, float x, float y, float size, float radius, int font_px)
 {
-    const char *ini;
+    char ini[8];
     unsigned bg, fg;
-    sl_demo_icon(name, &ini, &bg, &fg);
+    sl_game_icon_colors(name, ini, sizeof(ini), &bg, &fg);
     sl_fill_rrect(c, x, y, size, size, radius, SL_HEX(bg));
     int lh = sl_line_height(SL_FONT_BOLD, font_px);
     sl_draw_text_ls(c, SL_FONT_BOLD, font_px, x + size * 0.5f, y + (size - lh) / 2, SL_ALIGN_CENTER,
@@ -120,13 +232,15 @@ static void draw_top_bar(sl_app *app, sl_ui *ui)
     sl_stroke_rrect(c, pill_x, 31, pill_w, 50, 25, 1, SL_C_PANEL_BORDER);
     if (focus)
         sl_draw_focus_around(c, pill_x, 31, pill_w, 50, 25);
-    static const uint32_t av[SL_PROFILE_COUNT] = { SL_HEX(0x2d5bb0), SL_HEX(0x5a3d8f), SL_HEX(0x2a3a5c) };
-    static const char *const ini[SL_PROFILE_COUNT] = { "V", "G", "All" };
-    sl_fill_circle(c, pill_x + 25, 56, 18, av[app->profile]);
-    if (app->profile == SL_PROFILE_ALL)
-        sl_draw_text(c, SL_FONT_BOLD, 13, pill_x + 25, 47, SL_ALIGN_CENTER, SL_C_TEXT_BRIGHT, ini[app->profile]);
+    static const uint32_t av[4] = { SL_HEX(0x2d5bb0), SL_HEX(0x5a3d8f), SL_HEX(0x2f6b5a), SL_HEX(0x7a4a2a) };
+    int all = app->profile >= sl_profile_all();
+    char ini[8];
+    sl_profile_initials(app->profile, ini, sizeof(ini));
+    sl_fill_circle(c, pill_x + 25, 56, 18, all ? SL_HEX(0x2a3a5c) : av[app->profile % 4]);
+    if (all)
+        sl_draw_text(c, SL_FONT_BOLD, 13, pill_x + 25, 47, SL_ALIGN_CENTER, SL_C_TEXT_BRIGHT, ini);
     else
-        sl_draw_text(c, SL_FONT_BOLD, 17, pill_x + 25, 44, SL_ALIGN_CENTER, SL_C_TEXT_BRIGHT, ini[app->profile]);
+        sl_draw_text(c, SL_FONT_BOLD, 17, pill_x + 25, 44, SL_ALIGN_CENTER, SL_C_TEXT_BRIGHT, ini);
     sl_draw_text_fit(c, SL_FONT_REGULAR, 17, pill_x + 53, 44, 62, SL_C_TEXT, name);
     sl_point chev[3] = { { pill_x + 120.5f, 53.8f }, { pill_x + 125.0f, 58.3f }, { pill_x + 129.5f, 53.8f } };
     sl_stroke_path(c, chev, 3, 1.8f, SL_C_TEXT);
@@ -198,7 +312,13 @@ static void menu_pick(sl_app *app, int index)
     app->menu.open = 0;
     if (owner == ID_USER)
     {
-        app->profile = (sl_profile)index;
+        // The menu lists the allowed profiles in order.
+        int k = 0;
+        for (int p = 0; p < sl_profile_count(); p++)
+            if (sl_app_profile_ok(app, p) && k++ == index)
+                app->profile = p;
+        app->tro.sel = app->tro.scroll = app->tro.list_scroll = 0;
+        sl_app_save_settings(app);
         return;
     }
     switch (app->tab)
@@ -212,6 +332,86 @@ static void menu_pick(sl_app *app, int index)
 }
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// "Are you sure?" dialog and the message line
+
+void sl_confirm_open(sl_app *app, sl_ui *ui, int action, int arg, const char *title, const char *text, const char *button)
+{
+    sl_confirm *k = &app->confirm;
+    k->open = 1;
+    k->action = action;
+    k->arg = arg;
+    k->arg_time = 0;
+    snprintf(k->title, sizeof(k->title), "%s", title);
+    snprintf(k->text, sizeof(k->text), "%s", text);
+    snprintf(k->button, sizeof(k->button), "%s", button);
+    k->return_focus = ui->focus;
+    ui->focus = ID_CONFIRM_CANCEL;   // the safe choice is highlighted first
+}
+
+static void draw_confirm(sl_app *app, sl_ui *ui)
+{
+    sl_canvas *c = ui->c;
+    sl_confirm *k = &app->confirm;
+    float w = 900, h = 330, x = (SL_SCREEN_W - w) / 2, y = (SL_SCREEN_H - h) / 2;
+    sl_draw_dim(c, SL_RGBA(3, 8, 20, 200));
+    sl_draw_shadow(c, x, y, w, h, 32, 30, 80, SL_RGBA(0, 0, 0, 128));
+    sl_fill_rrect(c, x, y, w, h, 32, SL_C_PANEL);
+    sl_stroke_rrect(c, x, y, w, h, 32, 1, SL_C_DOT_IDLE);
+    sl_ui_reset_hits(ui);
+    sl_draw_text_fit(c, SL_FONT_LIGHT, 30, x + 41, y + 34, w - 82, SL_C_TEXT, k->title);
+    sl_draw_text_wrap(c, SL_FONT_REGULAR, 17, x + 41, y + 92, w - 82, 25, SL_C_TEXT_SOFT, k->text);
+    float by = y + h - 86;
+    const char *labels[2] = { "Cancel", k->button };
+    float right = x + w - 41;
+    for (int i = 1; i >= 0; i--)
+    {
+        int id = i ? ID_CONFIRM_OK : ID_CONFIRM_CANCEL, focus = sl_ui_is_focus(ui, id);
+        float bw = sl_text_width(SL_FONT_SEMIBOLD, 17, labels[i]) + 56, bx = right - bw;
+        uint32_t fill = i ? SL_RGB(58, 24, 32) : SL_C_RAISED, edge = i ? SL_RGB(106, 42, 54) : SL_C_RAISED_BORDER;
+        sl_fill_rrect(c, bx, by, bw, 50, 25, fill);
+        sl_stroke_rrect(c, bx, by, bw, 50, 25, 1, edge);
+        if (focus)
+            sl_draw_focus_around(c, bx, by, bw, 50, 25);
+        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, bx + 28, by + 13, SL_ALIGN_LEFT, i ? SL_RGB(240, 160, 168) : SL_C_TEXT, labels[i]);
+        sl_ui_add(ui, id, bx, by, bw, 50);
+        right = bx - 14;
+    }
+}
+
+static void draw_toast(sl_app *app, sl_canvas *c)
+{
+    if (!app->toast[0])
+        return;
+    int w = sl_text_width(SL_FONT_REGULAR, 16, app->toast) + 40;
+    if (w > 1100)
+        w = 1100;
+    float x = SL_SCREEN_W - SL_MARGIN_X - w, y = 1020;
+    sl_fill_rrect(c, x, y, w, 44, 22, SL_RGB(28, 52, 98));
+    sl_stroke_rrect(c, x, y, w, 44, 22, 1, SL_C_RAISED_BORDER);
+    sl_draw_text_fit(c, SL_FONT_REGULAR, 16, x + 20, y + 11, w - 40, SL_C_TEXT, app->toast);
+}
+
+static void confirmed(sl_app *app, sl_ui *ui)
+{
+    sl_confirm k = app->confirm;
+    app->confirm.open = 0;
+    ui->focus = k.return_focus;
+    switch (k.action)
+    {
+    case CONFIRM_DELETE_SESSION:
+    case CONFIRM_DELETE_GAME:
+        sl_library_confirmed(app, ui, k.action, k.arg, k.arg_time);
+        break;
+    case CONFIRM_DELETE_ALL:
+    case CONFIRM_RESTORE:
+        sl_settings_confirmed(app, ui, k.action);
+        break;
+    default:
+        break;
+    }
+}
 
 void sl_app_draw(sl_app *app, sl_ui *ui)
 {
@@ -232,6 +432,10 @@ void sl_app_draw(sl_app *app, sl_ui *ui)
     }
     if (app->menu.open)
         draw_menu(app, ui);
+    if (app->confirm.open)
+        draw_confirm(app, ui);
+    else
+        draw_toast(app, c);
     (void)fallback;
     sl_ui_settle(ui, ID_TAB0 + app->tab);
 }
@@ -261,8 +465,21 @@ static int screen_input(sl_app *app, sl_ui *ui, sl_input in)
     }
 }
 
-int sl_app_input(sl_app *app, sl_ui *ui, sl_input in)
+static int app_input(sl_app *app, sl_ui *ui, sl_input in)
 {
+    if (app->confirm.open)
+    {
+        if (in == SL_IN_CIRCLE || (in == SL_IN_CROSS && ui->focus == ID_CONFIRM_CANCEL))
+        {
+            app->confirm.open = 0;
+            ui->focus = app->confirm.return_focus;
+        }
+        else if (in == SL_IN_CROSS && ui->focus == ID_CONFIRM_OK)
+            confirmed(app, ui);
+        else if (in <= SL_IN_RIGHT)
+            sl_ui_move(ui, in);
+        return 1;
+    }
     if (app->menu.open)
     {
         if (in == SL_IN_CIRCLE)
@@ -304,8 +521,16 @@ int sl_app_input(sl_app *app, sl_ui *ui, sl_input in)
         }
         if (ui->focus == ID_USER)
         {
-            static const char *const names[] = { "Ville", "Guest-2", "All users" };
-            sl_menu_open(app, ui, ID_USER, names, 3, app->profile);
+            const char *names[SL_MENU_MAX];
+            int n = 0, cur = 0;
+            for (int p = 0; p < sl_profile_count() && n < SL_MENU_MAX; p++)
+                if (sl_app_profile_ok(app, p))
+                {
+                    if (p == app->profile)
+                        cur = n;
+                    names[n++] = sl_profile_name(p);
+                }
+            sl_menu_open(app, ui, ID_USER, names, n, cur);
             return 1;
         }
         return 0;
@@ -320,4 +545,13 @@ int sl_app_input(sl_app *app, sl_ui *ui, sl_input in)
     default:
         return 0;
     }
+}
+
+int sl_app_input(sl_app *app, sl_ui *ui, sl_input in)
+{
+    // A message stays until the next button press; redraw to clear it.
+    int had_toast = app->toast[0] != 0;
+    app->toast[0] = 0;
+    int changed = app_input(app, ui, in);
+    return changed || had_toast;
 }

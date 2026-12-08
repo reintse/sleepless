@@ -7,11 +7,11 @@
 #   sce_module/libc.prx, libSceFios2.prx  (startup libraries every OpenOrbis app needs)
 
 TITLE      := sleepless
-VERSION    := 00.15
+VERSION    := 00.16
 TITLE_ID   := SLPL00001
 CONTENT_ID := IV0000-SLPL00001_00-SLEEPLESS0000000
 
-LIBS       := -lc -lkernel -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
+LIBS       := -lc -lkernel -lSceUserService -lSceSystemService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
 
 EXTRAFLAGS := -fcolor-diagnostics -Wall -D__PS4__
 
@@ -23,12 +23,18 @@ PROJDIR    := source
 INTDIR     := build
 
 CFILES     := $(wildcard $(PROJDIR)/*.c) $(wildcard $(PROJDIR)/ui/*.c)
-OBJS       := $(patsubst $(PROJDIR)/%.c, $(INTDIR)/%.o, $(CFILES))
+OBJS       := $(patsubst $(PROJDIR)/%.c, $(INTDIR)/%.o, $(CFILES)) $(INTDIR)/third_party/sqlite3.o
+
+# SQLite (public domain) reads the console's databases. It has no file code of
+# its own here: ui/sqlvfs.c gives it read-only access to files.
+SQLITE_FLAGS := -DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL \
+                -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOCALTIME \
+                -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_DQS=0 -O2 -w
 
 CFLAGS     := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c $(EXTRAFLAGS) -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 LDFLAGS    := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
-_unused    := $(shell mkdir -p $(INTDIR)/ui)
+_unused    := $(shell mkdir -p $(INTDIR)/ui $(INTDIR)/third_party)
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Linux)
@@ -69,6 +75,9 @@ sce_sys/param.sfo: Makefile
 eboot.bin: $(OBJS)
 	$(LD) $(OBJS) -o $(INTDIR)/sleepless.elf $(LDFLAGS)
 	$(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=$(INTDIR)/sleepless.elf -out=$(INTDIR)/sleepless.oelf --eboot "eboot.bin" --paid 0x3800000000000011
+
+$(INTDIR)/third_party/sqlite3.o: $(PROJDIR)/third_party/sqlite3.c
+	$(CC) $(CFLAGS) $(SQLITE_FLAGS) -o $@ $<
 
 $(INTDIR)/%.o: $(PROJDIR)/%.c
 	$(CC) $(CFLAGS) -o $@ $<

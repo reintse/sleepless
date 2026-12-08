@@ -9,75 +9,164 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-enum { ID_SHOW = 100, ID_GRAPH, ID_EVENT0 = 120 };
+enum { ID_SHOW = 100, ID_GRAPH, ID_EVENT0 = 1000 };
 
 #define DOT "\xC2\xB7"
 #define FEED_TOP 282
 #define FEED_BOT 986
+#define MAX_EVENTS 300
 
 typedef enum { E_TROPHY, E_SESSION, E_MILESTONE, E_SYSTEM } etype;
 
 typedef struct
 {
-    const char *grp;
+    long t;
     etype type;
-    sl_profile who;     // SL_PROFILE_ALL for console events (installs, updates)
-    const char *action, *thing;
-    char extra[64];
-    const char *at;
-    sl_game_key game;   // game to open with Cross
+    int who;            // user index, -1 for console events (installs, updates)
+    const char *action;
+    char thing[128];
+    char extra[160];
+    int game;           // game to open with Cross, -1 for none
 } event;
 
 static const char *const k_types[] = { "Everything", "Trophies", "Play sessions", "Milestones", "Installs and updates" };
 
+static event g_all[4096];
+static event g_ev[MAX_EVENTS];
+
+static int cmp_event(const void *a, const void *b)
+{
+    const event *x = a, *y = b;
+    return x->t < y->t ? 1 : x->t > y->t ? -1 : 0;
+}
+
+static void push(int *n, long t, etype type, int who, const char *action, const char *thing, int game)
+{
+    if (*n >= (int)(sizeof(g_all) / sizeof(g_all[0])) || t <= 1)
+        return;
+    event *e = &g_all[(*n)++];
+    memset(e, 0, sizeof(*e));
+    e->t = t;
+    e->type = type;
+    e->who = who;
+    e->action = action;
+    snprintf(e->thing, sizeof(e->thing), "%s", thing);
+    e->game = game;
+}
+
 static int build_events(const sl_app *a, event *out)
 {
-    const sl_day *vd = sl_demo_days(SL_PROFILE_VILLE), *gd = sl_demo_days(SL_PROFILE_GUEST);
-    char t[16];
-    int ysmet = 65, ybb = vd[363].mins - ysmet;
-    event all[10];
-    memset(all, 0, sizeof(all));
-#define E(i, g, ty, w, ac, th, at_, game_) all[i].grp = g; all[i].type = ty; all[i].who = w; all[i].action = ac; \
-    all[i].thing = th; all[i].at = at_; all[i].game = game_
-    static char streak[32];
-    snprintf(streak, sizeof(streak), "%d-day play streak", sl_demo_current_streak(vd));
-    E(0, "Today", E_TROPHY, SL_PROFILE_VILLE, "earned", "Yharnam Sunrise", "23:38", G_BB);
-    snprintf(all[0].extra, sizeof(all[0].extra), "in Bloodborne");
-    E(1, "Today", E_MILESTONE, SL_PROFILE_VILLE, "reached a", streak, "22:00", G_COUNT);
-    snprintf(all[1].extra, sizeof(all[1].extra), "(a new best)");
-    E(2, "Today", E_SESSION, SL_PROFILE_VILLE, "played", "Bloodborne", "17:58", G_BB);
-    sl_format_minutes(t, sizeof(t), vd[364].mins);
-    snprintf(all[2].extra, sizeof(all[2].extra), "for %s", t);
-    E(3, "Yesterday", E_SESSION, SL_PROFILE_VILLE, "played", "Bloodborne", "22:41", G_BB);
-    sl_format_minutes(t, sizeof(t), ybb);
-    snprintf(all[3].extra, sizeof(all[3].extra), "for %s", t);
-    E(4, "Yesterday", E_SYSTEM, SL_PROFILE_ALL, "", "Bloodborne", "18:03", G_BB);
-    snprintf(all[4].extra, sizeof(all[4].extra), "updated to version 1.09");
-    E(5, "Yesterday", E_SESSION, SL_PROFILE_VILLE, "played", "Super Metroid (SNES)", "13:20", G_SMET);
-    sl_format_minutes(t, sizeof(t), ysmet);
-    snprintf(all[5].extra, sizeof(all[5].extra), "for %s", t);
-    E(6, "Earlier", E_TROPHY, SL_PROFILE_VILLE, "earned", "Gunslinger", "Fri 4 Dec, 19:02", G_RDR);
-    snprintf(all[6].extra, sizeof(all[6].extra), "in Red Dead Redemption 2");
-    E(7, "Earlier", E_TROPHY, SL_PROFILE_VILLE, "earned", "Ludwig, the Holy Blade", "Wed 2 Dec, 21:05", G_BB);
-    snprintf(all[7].extra, sizeof(all[7].extra), "in Bloodborne");
-    E(8, "Earlier", E_SESSION, SL_PROFILE_GUEST, "played", "Super Metroid (SNES)", "Tue 1 Dec, 20:12", G_SMET);
-    sl_format_minutes(t, sizeof(t), gd[358].mins);
-    snprintf(all[8].extra, sizeof(all[8].extra), "for %s", t);
-    E(9, "Earlier", E_SYSTEM, SL_PROFILE_ALL, "", "The Last of Us Remastered", "Tue 1 Dec, 16:20", G_TLOU);
-    snprintf(all[9].extra, sizeof(all[9].extra), "was uninstalled. Its history is kept.");
-#undef E
-    static const etype want[] = { 0, E_TROPHY, E_SESSION, E_MILESTONE, E_SYSTEM };
+    const sl_data *d = sl_data_get();
     int n = 0;
-    for (int i = 0; i < 10; i++)
+    char t[32];
+    // Sessions, and hour milestones as each user's playtime in a game adds up.
+    static long acc[SL_MAX_USERS][SL_MAX_GAMES];
+    memset(acc, 0, sizeof(acc));
+    static const int marks[] = { 10, 25, 50, 100, 250, 500, 1000 };
+    for (int i = 0; i < d->session_count; i++)
     {
-        int who_ok = all[i].who == SL_PROFILE_ALL || a->profile == SL_PROFILE_ALL || all[i].who == a->profile;
-        int type_ok = a->act.type == 0 || all[i].type == want[a->act.type];
-        if (who_ok && type_ok)
-            out[n++] = all[i];
+        const sl_session *s = &d->sessions[i];
+        if (!sl_session_in(s, a->profile))
+            continue;
+        const char *name = d->games[s->game].name;
+        push(&n, s->start, E_SESSION, s->user, s->live ? "is playing" : "played", name, s->game);
+        if (n)
+        {
+            sl_format_minutes(t, sizeof(t), (s->secs + 30) / 60);
+            snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), s->live ? "(%s so far)" : "for %s", t);
+        }
+        if (s->user >= 0 && s->game >= 0 && s->game < SL_MAX_GAMES)
+        {
+            long before = acc[s->user][s->game], after = before + s->secs;
+            acc[s->user][s->game] = after;
+            for (size_t k = 0; k < sizeof(marks) / sizeof(marks[0]); k++)
+                if (before < marks[k] * 3600L && after >= marks[k] * 3600L)
+                {
+                    char what[48];
+                    snprintf(what, sizeof(what), "%d hours", marks[k]);
+                    push(&n, s->start + s->secs, E_MILESTONE, s->user, "reached", what, s->game);
+                    snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "in %s", name);
+                }
+        }
     }
-    return n;
+    // A play streak that is the user's best so far.
+    if (a->profile < d->user_count)
+    {
+        const sl_day *days = sl_days(a->profile);
+        int cur = sl_streak_current(days), best = sl_streak_longest(days);
+        if (cur >= 3 && cur == best)
+        {
+            int last = days[SL_DAYS - 1].sessions ? SL_DAYS - 1 : SL_DAYS - 2;
+            char what[48];
+            snprintf(what, sizeof(what), "%d-day play streak", cur);
+            push(&n, sl_day_start(last) + 1, E_MILESTONE, a->profile, "reached a", what, -1);
+            snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "(a new best)");
+        }
+    }
+    // Trophies
+    for (int i = 0; i < d->trophy_set_count; i++)
+    {
+        const sl_trophy_set *ts = &d->trophy_sets[i];
+        if (a->profile < d->user_count && ts->user != a->profile)
+            continue;
+        for (int k = 0; k < ts->count; k++)
+            if (ts->list[k].when > 1)
+            {
+                push(&n, ts->list[k].when, E_TROPHY, ts->user, "earned", ts->list[k].name, ts->game);
+                snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "in %s", ts->name);
+            }
+    }
+    // Installs and updates
+    for (int i = 0; i < d->game_count; i++)
+    {
+        const sl_game *g = &d->games[i];
+        if (g->sys || g->where == W_UNINSTALLED || g->where == W_RETROARCH)
+            continue;
+        if (g->installed)
+        {
+            push(&n, g->installed, E_SYSTEM, -1, "", g->name, i);
+            snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "was installed");
+        }
+        if (g->updated)
+        {
+            push(&n, g->updated, E_SYSTEM, -1, "", g->name, i);
+            if (g->ver[0])
+                snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "was updated to version %s", g->ver);
+            else
+                snprintf(g_all[n - 1].extra, sizeof(g_all[0].extra), "was updated");
+        }
+    }
+    qsort(g_all, (size_t)n, sizeof(event), cmp_event);
+    static const etype want[] = { 0, E_TROPHY, E_SESSION, E_MILESTONE, E_SYSTEM };
+    int k = 0;
+    for (int i = 0; i < n && k < MAX_EVENTS; i++)
+        if (a->act.type == 0 || g_all[i].type == want[a->act.type])
+            out[k++] = g_all[i];
+    return k;
+}
+
+static const char *group_of(const event *e)
+{
+    int day = sl_day_of(e->t);
+    return day == SL_DAYS - 1 ? "Today" : day == SL_DAYS - 2 ? "Yesterday" : "Earlier";
+}
+
+static void time_of(const sl_app *a, const event *e, char *out, int n)
+{
+    char clock[16];
+    sl_app_clock(a, e->t, clock, sizeof(clock));
+    int day = sl_day_of(e->t);
+    if (day >= SL_DAYS - 2)
+        snprintf(out, (size_t)n, "%s", clock);
+    else
+    {
+        char dl[32];
+        sl_short_day_label(e->t, dl, sizeof(dl));
+        snprintf(out, (size_t)n, "%s, %s", dl, clock);
+    }
 }
 
 static void draw_event_icon(sl_canvas *c, etype t, float x, float y)
@@ -112,7 +201,8 @@ static int layout_feed(const event *ev, int n, feed_item *items)
     const char *grp = NULL;
     for (int i = 0; i < n; i++)
     {
-        if (!grp || strcmp(grp, ev[i].grp) != 0)
+        const char *g = group_of(&ev[i]);
+        if (!grp || strcmp(grp, g) != 0)
         {
             if (grp)
                 y += 8;
@@ -121,7 +211,7 @@ static int layout_feed(const event *ev, int n, feed_item *items)
             items[k].ev = i;
             k++;
             y += 28;
-            grp = ev[i].grp;
+            grp = g;
         }
         items[k].y = y;
         items[k].header = 0;
@@ -135,9 +225,9 @@ static int layout_feed(const event *ev, int n, feed_item *items)
 static void draw_feed(sl_app *a, sl_ui *ui)
 {
     sl_canvas *c = ui->c;
-    event ev[10];
+    event *ev = g_ev;
     int n = build_events(a, ev);
-    feed_item items[24];
+    static feed_item items[MAX_EVENTS * 2];
     int k = layout_feed(ev, n, items);
     if (n == 0)
     {
@@ -154,9 +244,10 @@ static void draw_feed(sl_app *a, sl_ui *ui)
         if (items[i].header)
         {
             char up[32];
+            const char *grp = group_of(e);
             int j = 0;
-            for (; e->grp[j] && j < 31; j++)
-                up[j] = (char)(e->grp[j] >= 'a' && e->grp[j] <= 'z' ? e->grp[j] - 32 : e->grp[j]);
+            for (; grp[j] && j < 31; j++)
+                up[j] = (char)(grp[j] >= 'a' && grp[j] <= 'z' ? grp[j] - 32 : grp[j]);
             up[j] = 0;
             sl_draw_text_ls(c, SL_FONT_SEMIBOLD, 14, 87, y, SL_ALIGN_LEFT, 1.12f, SL_C_TEXT_MUTED, up);
             continue;
@@ -167,15 +258,20 @@ static void draw_feed(sl_app *a, sl_ui *ui)
             sl_draw_focus(c, 81, y, 1159, 56, 16, 2);
         draw_event_icon(c, e->type, 93, y + 8);
         float x = 149;
-        char lead[64] = "";
-        if (e->who != SL_PROFILE_ALL)
+        char lead[96] = "", at[64];
+        time_of(a, e, at, sizeof(at));
+        float right = 1228 - sl_text_width(SL_FONT_REGULAR, 15, at) - 24;
+        if (e->who >= 0)
             snprintf(lead, sizeof(lead), "%s %s ", sl_profile_name(e->who), e->action);
+        else if (e->type != E_SYSTEM)
+            snprintf(lead, sizeof(lead), "Someone %s ", e->action);
         if (lead[0])
             x += sl_draw_text(c, SL_FONT_REGULAR, 17, x, y + 16, SL_ALIGN_LEFT, SL_C_TEXT, lead);
-        x += sl_draw_text(c, SL_FONT_SEMIBOLD, 17, x, y + 16, SL_ALIGN_LEFT, SL_C_TEXT, e->thing);
+        x += sl_draw_text_fit(c, SL_FONT_SEMIBOLD, 17, x, y + 16, right - x, SL_C_TEXT, e->thing);
         x += sl_text_width(SL_FONT_REGULAR, 17, " ");
-        sl_draw_text(c, SL_FONT_REGULAR, 17, x, y + 16, SL_ALIGN_LEFT, SL_C_TEXT, e->extra);
-        sl_draw_text(c, SL_FONT_REGULAR, 15, 1228, y + 18, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, e->at);
+        if (x < right - 20)
+            sl_draw_text_fit(c, SL_FONT_REGULAR, 17, x, y + 16, right - x, SL_C_TEXT, e->extra);
+        sl_draw_text(c, SL_FONT_REGULAR, 15, 1228, y + 18, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, at);
         if (y >= FEED_TOP && y + 56 <= FEED_BOT)
             sl_ui_add(ui, id, 81, y, 1159, 56);
     }
@@ -184,7 +280,7 @@ static void draw_feed(sl_app *a, sl_ui *ui)
 
 static void draw_weeks(sl_app *a, sl_canvas *c)
 {
-    const sl_day *days = sl_demo_days(a->profile);
+    const sl_day *days = sl_days(a->profile);
     sl_draw_text(c, SL_FONT_REGULAR, 15, 81, 287, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "Playtime per week, last 12 weeks");
     int m[12], wmax = 1;
     for (int k = 11; k >= 0; k--)
@@ -204,30 +300,45 @@ static void draw_weeks(sl_app *a, sl_canvas *c)
         if (h < 4)
             h = 4;
         sl_fill_rrect(c, cx - 28, 967 - h, 56, h, h < 20 ? h / 2.0f : 10, SL_C_LOGO_BRIGHT);
-        char v[16], d[16];
-        snprintf(v, sizeof(v), "%dh", (int)lround(m[i] / 60.0));
+        char v[16], d[32];
+        if (m[i] >= 60 || m[i] == 0)
+            snprintf(v, sizeof(v), "%dh", (int)lround(m[i] / 60.0));
+        else
+            snprintf(v, sizeof(v), "%dm", m[i]);
         sl_draw_text(c, SL_FONT_REGULAR, 14, cx, 967 - h - 28, SL_ALIGN_CENTER, SL_C_TEXT, v);
-        int y, mo, dd;
-        sl_civil_from_days(sl_days_from_civil(2025, 12, 8) + start, &y, &mo, &dd);
-        snprintf(d, sizeof(d), "%d %s", dd, SL_MON[mo - 1]);
+        sl_date_label(sl_day_start(start) + 43200, d, sizeof(d));
+        // "7 Dec 2026" becomes "7 Dec"
+        char *sp = strrchr(d, ' ');
+        if (sp)
+            *sp = 0;
         sl_draw_text(c, SL_FONT_REGULAR, 13, cx, 975, SL_ALIGN_CENTER, SL_C_TEXT_MUTED, d);
     }
 }
 
+static int next_mark(double hrs)
+{
+    static const int marks[] = { 10, 25, 50, 100, 250, 500, 1000, 2500 };
+    for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++)
+        if (hrs < marks[i])
+            return marks[i];
+    return ((int)(hrs / 1000) + 1) * 1000;
+}
+
 static void draw_side(sl_app *a, sl_canvas *c)
 {
-    const sl_day *days = sl_demo_days(a->profile);
-    sl_ms all[G_COUNT];
-    sl_demo_breakdown(a->profile, 365, all);
-    int now = sl_demo_current_streak(days);
+    const sl_data *d = sl_data_get();
+    const sl_day *days = sl_days(a->profile);
+    static sl_ms all[SL_MAX_GAMES];
+    sl_breakdown(a->profile, 0, all);
+    int now = sl_streak_current(days);
 
-    typedef struct { char label[64], left[32]; float f; } goal;
+    typedef struct { char label[160], left[48]; float f; } goal;
     goal goals[4];
     int ng = 0;
     int top[2] = { -1, -1 };
-    for (int i = 0; i < G_COUNT; i++)
+    for (int i = 0; i < d->game_count; i++)
     {
-        if (all[i].m <= 0)
+        if (all[i].m <= 0 || d->games[i].sys)
             continue;
         if (top[0] < 0 || all[i].m > all[top[0]].m)
         {
@@ -242,15 +353,15 @@ static void draw_side(sl_app *a, sl_canvas *c)
         if (top[k] < 0)
             continue;
         double hrs = all[top[k]].m / 60.0;
-        int target = ((int)floor(hrs / 50) + 1) * 50;
+        int target = next_mark(hrs);
         char t[16];
         sl_format_minutes(t, sizeof(t), target * 60 - all[top[k]].m);
-        snprintf(goals[ng].label, sizeof(goals[ng].label), "%s: %d hours", sl_demo_games()[top[k]].name, target);
+        snprintf(goals[ng].label, sizeof(goals[ng].label), "%s: %d hours", d->games[top[k]].name, target);
         snprintf(goals[ng].left, sizeof(goals[ng].left), "%s to go", t);
         goals[ng].f = (float)(hrs / target);
         ng++;
     }
-    int sgoal = now < 7 ? 7 : now < 14 ? 14 : 30;
+    int sgoal = now < 7 ? 7 : now < 14 ? 14 : now < 30 ? 30 : ((now / 30) + 1) * 30;
     if (now > 0)
     {
         snprintf(goals[ng].label, sizeof(goals[ng].label), "Play streak: %d days", sgoal);
@@ -264,11 +375,22 @@ static void draw_side(sl_app *a, sl_canvas *c)
         goals[ng].f = 0;
     }
     ng++;
-    if (a->profile != SL_PROFILE_GUEST)
+    // The trophy set closest to done.
+    const sl_trophy_set *best = NULL;
+    for (int i = 0; i < d->trophy_set_count; i++)
     {
-        snprintf(goals[ng].label, sizeof(goals[ng].label), "Bloodborne platinum");
-        snprintf(goals[ng].left, sizeof(goals[ng].left), "9 trophies to go");
-        goals[ng].f = 31.0f / 40;
+        const sl_trophy_set *t = &d->trophy_sets[i];
+        if ((a->profile < d->user_count && t->user != a->profile) || t->got == 0 || t->got >= t->total || !t->total)
+            continue;
+        if (!best || (double)t->got / t->total > (double)best->got / best->total)
+            best = t;
+    }
+    if (best)
+    {
+        int left = best->total - best->got;
+        snprintf(goals[ng].label, sizeof(goals[ng].label), "%s: every trophy", best->name);
+        snprintf(goals[ng].left, sizeof(goals[ng].left), "%d troph%s to go", left, left == 1 ? "y" : "ies");
+        goals[ng].f = (float)best->got / best->total;
         ng++;
     }
 
@@ -278,35 +400,51 @@ static void draw_side(sl_app *a, sl_canvas *c)
     for (int i = 0; i < ng; i++)
     {
         float y = 280 + 50 * i;
-        sl_draw_text_fit(c, SL_FONT_REGULAR, 16, 1310, y, 380, SL_C_TEXT, goals[i].label);
+        int lw = sl_text_width(SL_FONT_REGULAR, 16, goals[i].left);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 16, 1310, y, 1839 - lw - 16 - 1310, SL_C_TEXT, goals[i].label);
         sl_draw_text(c, SL_FONT_REGULAR, 16, 1839, y, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, goals[i].left);
-        // Rounded to whole percent, as the mockup's CSS width is.
         float f = roundf(fminf(goals[i].f, 1.0f) * 100) / 100;
         sl_draw_bar(c, 1310, y + 28, 529, 8, 4, f, SL_C_RAISED, SL_HEX(0x7fd6c4));
     }
 
-    int y2 = 213 + h1 + 20;
-    sl_draw_panel(c, 1285, y2, 579, 166);
-    sl_draw_text(c, SL_FONT_SEMIBOLD, 22, 1310, y2 + 21, SL_ALIGN_LEFT, SL_C_TEXT, "Last 14 days by user");
-    int um[2] = { 0, 0 };
-    for (int p = 0; p < 2; p++)
+    // Last 14 days, every user, most play first.
+    int um[SL_MAX_USERS], order[SL_MAX_USERS], nu = d->user_count;
+    for (int p = 0; p < nu; p++)
     {
-        const sl_day *d = sl_demo_days((sl_profile)p);
+        const sl_day *ud = sl_days(p);
+        um[p] = 0;
         for (int i = SL_DAYS - 14; i < SL_DAYS; i++)
-            um[p] += d[i].mins;
+            um[p] += ud[i].mins;
+        order[p] = p;
     }
-    int umax = um[0] > um[1] ? um[0] : um[1];
-    if (umax < 1)
-        umax = 1;
-    static const uint32_t av[2] = { SL_HEX(0x2d5bb0), SL_HEX(0x5a3d8f) }, col[2] = { SL_HEX(0x4c8dff), SL_HEX(0xa98be0) };
-    for (int p = 0; p < 2; p++)
+    for (int i = 1; i < nu; i++)
+        for (int j = i; j > 0 && um[order[j]] > um[order[j - 1]]; j--)
+        {
+            int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t;
+        }
+    int rows = nu < 6 ? nu : 6;
+    int y2 = 213 + h1 + 20;
+    sl_draw_panel(c, 1285, y2, 579, 74 + 46 * (rows ? rows : 1));
+    sl_draw_text(c, SL_FONT_SEMIBOLD, 22, 1310, y2 + 21, SL_ALIGN_LEFT, SL_C_TEXT, "Last 14 days by user");
+    if (!rows)
+        sl_draw_text(c, SL_FONT_REGULAR, 17, 1310, y2 + 71, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "No users found.");
+    int umax = 1;
+    for (int p = 0; p < nu; p++)
+        if (um[p] > umax)
+            umax = um[p];
+    static const uint32_t av[4] = { SL_HEX(0x2d5bb0), SL_HEX(0x5a3d8f), SL_HEX(0x2f6b5a), SL_HEX(0x7a4a2a) };
+    static const uint32_t col[4] = { SL_HEX(0x4c8dff), SL_HEX(0xa98be0), SL_HEX(0x6fcfa8), SL_HEX(0xe0a070) };
+    for (int r = 0; r < rows; r++)
     {
-        float y = y2 + 67 + 46 * p;
-        sl_fill_circle(c, 1326, y + 16, 16, av[p]);
-        sl_draw_text(c, SL_FONT_BOLD, 15, 1326, y + 6, SL_ALIGN_CENTER, SL_C_TEXT, p ? "G" : "V");
-        sl_draw_text(c, SL_FONT_REGULAR, 17, 1356, y + 4, SL_ALIGN_LEFT, SL_C_TEXT, sl_profile_name((sl_profile)p));
+        int p = order[r];
+        float y = y2 + 67 + 46 * r;
+        char ini[8];
+        sl_profile_initials(p, ini, sizeof(ini));
+        sl_fill_circle(c, 1326, y + 16, 16, av[p % 4]);
+        sl_draw_text(c, SL_FONT_BOLD, 15, 1326, y + 6, SL_ALIGN_CENTER, SL_C_TEXT, ini);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 17, 1356, y + 4, 84, SL_C_TEXT, sl_profile_name(p));
         float f = roundf((float)um[p] / umax * 100) / 100;
-        sl_draw_bar(c, 1450, y + 11, 295, 10, 5, f, SL_C_RAISED, col[p]);
+        sl_draw_bar(c, 1450, y + 11, 295, 10, 5, f, SL_C_RAISED, col[p % 4]);
         char t[16];
         sl_format_minutes(t, sizeof(t), um[p]);
         sl_draw_text(c, SL_FONT_REGULAR, 17, 1839, y + 4, SL_ALIGN_RIGHT, SL_C_TEXT, t);
@@ -317,8 +455,8 @@ void sl_activity_draw(sl_app *a, sl_ui *ui)
 {
     sl_canvas *c = ui->c;
     char sub[96];
-    snprintf(sub, sizeof(sub), "What happened on Living Room PS4 " DOT " %s",
-             a->profile == SL_PROFILE_ALL ? "all users" : sl_profile_name(a->profile));
+    snprintf(sub, sizeof(sub), "What happened on %s " DOT " %s", sl_data_get()->console_name,
+             a->profile >= sl_profile_all() ? "all users" : sl_profile_name(a->profile));
     sl_app_page_title(c, "Activity", sub);
     sl_draw_panel(c, 56, 213, 1209, 797);
     sl_w_select(ui, ID_SHOW, 81, 230, 235, 42, "Show", k_types[a->act.type]);
@@ -345,11 +483,11 @@ int sl_activity_input(sl_app *a, sl_ui *ui, sl_input in)
         a->act.scroll = 0;
         return 1;
     }
-    if (f >= ID_EVENT0 && f < ID_EVENT0 + 10 && (in == SL_IN_UP || in == SL_IN_DOWN))
+    if (f >= ID_EVENT0 && f < ID_EVENT0 + MAX_EVENTS && (in == SL_IN_UP || in == SL_IN_DOWN))
     {
-        event ev[10];
+        event *ev = g_ev;
         int n = build_events(a, ev);
-        feed_item items[24];
+        static feed_item items[MAX_EVENTS * 2];
         int k = layout_feed(ev, n, items);
         int cur = f - ID_EVENT0, next = cur + (in == SL_IN_DOWN ? 1 : -1);
         if (next < 0)
@@ -388,11 +526,11 @@ int sl_activity_input(sl_app *a, sl_ui *ui, sl_input in)
         a->act.scroll = 0;
         return 1;
     }
-    if (f >= ID_EVENT0 && f < ID_EVENT0 + 10)
+    if (f >= ID_EVENT0 && f < ID_EVENT0 + MAX_EVENTS)
     {
-        event ev[10];
+        event *ev = g_ev;
         int n = build_events(a, ev), i = f - ID_EVENT0;
-        if (i < n && ev[i].game < G_COUNT)
+        if (i < n && ev[i].game >= 0)
         {
             // "Open game": show it in the Library.
             a->tab_focus[TAB_ACTIVITY] = f;
@@ -410,5 +548,6 @@ void sl_activity_pick(sl_app *a, int owner, int index)
     {
         a->act.type = index;
         a->act.scroll = 0;
+        sl_app_save_settings(a);
     }
 }

@@ -80,7 +80,7 @@ static int update_clock(sl_app *app)
     return 1;
 }
 
-int sl_ui_run(void)
+int sl_ui_run(const char *version)
 {
     if (sceSysmoduleLoadModule(SYSMODULE_FREETYPE) < 0)
         return -1;
@@ -113,10 +113,10 @@ int sl_ui_run(void)
         return -5;
     }
 
-    // Demo data from the mockup until the tracker's log is read (next step).
+    // Reads the console (users, games, sessions, trophies...) on first use.
     static sl_app app;
     static sl_ui ui;
-    sl_app_init(&app);
+    sl_app_init(&app, version);
     ui.c = &canvas;
     ui.focus = ID_TAB0 + app.tab;
     update_clock(&app);
