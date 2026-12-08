@@ -142,8 +142,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ -f "$notes" ]; then
-            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          title="sleepless ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # The release was made on GitHub's website (which also made the
+            # tag): add the files to it and fill in its notes.
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            if [ -f "$notes" ]; then
+              gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file "$notes"
+            fi
+          elif [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" out/* --title "$title" --notes-file "$notes"
           else
-            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --generate-notes
+            gh release create "$GITHUB_REF_NAME" out/* --title "$title" --generate-notes
           fi
