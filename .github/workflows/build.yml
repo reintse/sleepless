@@ -1,0 +1,149 @@
+name: Build sleepless
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Checkout GoldHEN Plugin SDK
+        uses: actions/checkout@v7
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_SDK
+          path: deps/GoldHEN_SDK
+
+      - name: Install LLVM, Clang and LLD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm lld clang
+
+      - name: Set variables
+        run: |
+          echo "OO_PS4_TOOLCHAIN=$GITHUB_WORKSPACE/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
+          echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/deps/GoldHEN_SDK" >> $GITHUB_ENV
+          echo "SHORT_SHA=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
+          echo "APP_VERSION=$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')" >> $GITHUB_ENV
+          # Tagged releases (v1.0...) are named sleepless-<version>; every other
+          # build is a test build named after its commit.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "BUILD_NAME=sleepless-$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')" >> $GITHUB_ENV
+          else
+            echo "BUILD_NAME=sleepless-$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')-test-$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
+          fi
+
+      # Pinned to the toolchain release Apollo Save Tool builds its .pkg with.
+      - name: Download OpenOrbis toolchain
+        run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/download/0.0.1.416/toolchain.tar.gz | tar xz -C ./
+
+      - name: Build GoldHEN Plugin SDK
+        run: make -C "$GOLDHEN_SDK"
+
+      - name: Build tracker plugin
+        run: make -C plugin
+
+      - name: Build canary
+        run: make -C canary
+
+      - name: Prepare package files
+        run: |
+          mkdir -p app/assets/misc app/sce_sys/about
+          cp plugin/bin/sleepless_tracker.prx app/assets/misc/
+          cp canary/bin/sleepless_canary.prx app/assets/misc/
+          python3 tools/make_icon.py app/sce_sys/icon0.png
+          # Standard homebrew right.sprx, taken from Apollo Save Tool at a fixed commit.
+          curl -sSfL https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_sys/about/right.sprx -o app/sce_sys/about/right.sprx
+          # Startup libraries every OpenOrbis app ships in sce_module (same source and commit).
+          mkdir -p app/sce_module
+          for m in libc.prx libSceFios2.prx; do
+            curl -sSfL "https://raw.githubusercontent.com/bucanero/apollo-ps4/83e9912b31fa06ad59cbc24dd17ba31e06cb406d/sce_module/$m" -o "app/sce_module/$m"
+          done
+          ls -la app/sce_module
+
+      - name: Build app package
+        run: |
+          make -C app
+          mkdir -p out unpacked/${BUILD_NAME}
+          cp app/IV0000-SLPL00001_00-SLEEPLESS0000000.pkg "out/${BUILD_NAME}.pkg"
+          # The same files the package holds, unpacked, for anyone who wants to
+          # look inside or build their own package.
+          cd app
+          cp --parents eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx \
+            sce_module/* assets/*/* "../unpacked/${BUILD_NAME}/"
+          cd ..
+          cp LICENSE THIRD_PARTY.md "unpacked/${BUILD_NAME}/"
+          (cd unpacked && zip -qr "../out/${BUILD_NAME}-unpacked.zip" "${BUILD_NAME}")
+          ls -la out
+
+      - name: Show package layout on failure
+        if: failure()
+        run: cat app/pkg.gp4 || true
+
+      # The .pkg on its own, not inside a zip.
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ env.BUILD_NAME }}.pkg
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload unpacked files
+        uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ env.BUILD_NAME }}-unpacked.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Keep files for the release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: out/*
+          if-no-files-found: error
+
+  # Pushing a tag such as v1.0 publishes a GitHub release with the .pkg and
+  # the unpacked files.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Get the built files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
