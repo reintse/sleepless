@@ -11,7 +11,7 @@ VERSION    := 00.13
 TITLE_ID   := SLPL00001
 CONTENT_ID := IV0000-SLPL00001_00-SLEEPLESS0000000
 
-LIBS       := -lc -lkernel
+LIBS       := -lc -lkernel -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
 
 EXTRAFLAGS := -fcolor-diagnostics -Wall -D__PS4__
 
@@ -22,13 +22,13 @@ TOOLCHAIN  := $(OO_PS4_TOOLCHAIN)
 PROJDIR    := source
 INTDIR     := build
 
-CFILES     := $(wildcard $(PROJDIR)/*.c)
+CFILES     := $(wildcard $(PROJDIR)/*.c) $(wildcard $(PROJDIR)/ui/*.c)
 OBJS       := $(patsubst $(PROJDIR)/%.c, $(INTDIR)/%.o, $(CFILES))
 
 CFLAGS     := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c $(EXTRAFLAGS) -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 LDFLAGS    := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
-_unused    := $(shell mkdir -p $(INTDIR))
+_unused    := $(shell mkdir -p $(INTDIR)/ui)
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Linux)
@@ -67,7 +67,7 @@ sce_sys/param.sfo: Makefile
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
 
 eboot.bin: $(OBJS)
-	$(LD) $(INTDIR)/*.o -o $(INTDIR)/sleepless.elf $(LDFLAGS)
+	$(LD) $(OBJS) -o $(INTDIR)/sleepless.elf $(LDFLAGS)
 	$(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=$(INTDIR)/sleepless.elf -out=$(INTDIR)/sleepless.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
 $(INTDIR)/%.o: $(PROJDIR)/%.c

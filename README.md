@@ -72,13 +72,21 @@ locally on Linux you need the OpenOrbis PS4 toolchain (`OO_PS4_TOOLCHAIN`), the 
 
 - `plugin/`: the GoldHEN tracker plugin (C)
 - `app/`: the sleepless app package (C)
+  - `app/source/ui/`: the screens, drawn in software into a 1920 x 1080 canvas (anti-aliased
+    shapes in `canvas.c`, FreeType text in `font.c`, colours and sizes from the mockup in `theme.h`)
+  - `app/source/ui_main.c`: opens the SDL2 window, reads the controller and shows the canvas
 - `tools/`: build helpers (icon generator)
+- `tools/ui_preview/`: draws a screen on a desktop computer and saves it as an image, to check
+  layout without a console (`make -C tools/ui_preview && tools/ui_preview/preview library.ppm`;
+  needs FreeType)
 
 ## Credits
 
 - [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
 - [GoldHEN Plugin SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (MIT); the GoldHEN syscall
   helper in `app/source/main.c` is adapted from it
+- [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, the interface font (SIL Open
+  Font License 1.1, see `app/assets/fonts/SourceSans3-OFL.md`)
 - [mononoki](https://github.com/madmalik/mononoki) by Matthias Tellen, the logo font (SIL Open Font
   License 1.1, see `app/assets/fonts/mononoki-OFL.txt`)
 - Build setup modelled on [GoldHEN Plugins Repository](https://github.com/GoldHEN/GoldHEN_Plugins_Repository)

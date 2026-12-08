@@ -21,6 +21,8 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
+#include "ui_main.h"
+
 #define SL_VERSION      "0.13 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
@@ -960,7 +962,11 @@ int main(void)
     }
     write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
 
-    // No screen yet: stay open quietly until closed with the PS button.
+    // Show the Library screen (example data for now). If the window cannot be
+    // set up, stay open quietly until closed with the PS button, as before.
+    int ui = sl_ui_run();
+    report("\nScreen could not start (%d)\n", ui);
+    write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
     for (;;)
         sceKernelUsleep(1000000);
     return 0;
