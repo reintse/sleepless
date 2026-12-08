@@ -711,6 +711,55 @@ static int arm_one(const char *process, const char *path)
     return -2;
 }
 
+
+// Candidate places for the tracker, as printf patterns for the file name.
+// RetroArch on this PS4 loads its cores from /data/self/retroarch/cores/*.self.
+static const char *g_places[] = {
+    "/data/self/sleepless/%s.self",
+    "/data/self/%s.self",
+    "/data/self/sleepless/%s.sprx",
+    "/data/self/retroarch/cores/%s.self",
+    "/system_tmp/%s.prx",
+};
+
+// Loads the canary into sleepless itself from each candidate place. Returns 0
+// and the first place that worked (as a pattern) in out.
+static int find_load_path(char *out, size_t out_len)
+{
+    report("  testing places with the canary, loaded into sleepless itself:\n");
+    int found = -1;
+    for (size_t i = 0; i < sizeof(g_places) / sizeof(g_places[0]); i++)
+    {
+        char path[160];
+        snprintf(path, sizeof(path), g_places[i], "sleepless_canary");
+        char dir[160];
+        snprintf(dir, sizeof(dir), "%s", path);
+        char *slash = strrchr(dir, '/');
+        if (slash)
+            *slash = '\0';
+        make_dirs(dir);
+        if (copy_file(CANARY_PRX, path, 1024 * 1024) <= 0)
+        {
+            report("    %s: could not copy\n", path);
+            continue;
+        }
+        unlink(CANARY_FILE);
+        int h = (int)sceKernelLoadStartModule(path, 0, NULL, 0, NULL, NULL);
+        int ran = file_exists(CANARY_FILE);
+        report("    %s: 0x%08x, ran: %s\n", path, (uint32_t)h, ran ? "yes" : "no");
+        if (h >= 0 && ran && found < 0)
+            found = (int)i;
+        else
+            unlink(path); // keep only the copy that works
+    }
+    // Leave nothing behind in RetroArch's folder unless it is the one that works.
+    if (found < 0)
+        return -1;
+    snprintf(out, out_len, "%s", g_places[found]);
+    report("  using %s\n", out);
+    return 0;
+}
+
 // Returns 0 when armed now, 1 when it was already armed, negative on failure.
 static int arm_tracker(void)
 {
@@ -742,12 +791,33 @@ static int arm_tracker(void)
         report("  the tracker file is missing, cannot arm\n");
         return -3;
     }
-    // Step 1: the canary, a tiny module that only writes CANARY_FILE.
+    // The tracker must load from a place that stays mounted. 0.10 loaded it from
+    // inside the sleepless package, which unmounts when sleepless closes, and the
+    // home screen crashed. So first find a lasting place the PS4 accepts, using
+    // the harmless canary loaded into sleepless itself.
+    char where[128];
+    if (find_load_path(where, sizeof(where)) != 0)
+    {
+        report("  no lasting place accepted the canary; not arming\n");
+        return -8;
+    }
+    char tracker[160];
+    snprintf(tracker, sizeof(tracker), where, "sleepless_tracker");
+    char canary[160];
+    snprintf(canary, sizeof(canary), where, "sleepless_canary");
+    if (copy_file(PRX_SRC_ROOT, tracker, 8 * 1024 * 1024) <= 0)
+    {
+        report("  could not copy the tracker to %s\n", tracker);
+        return -3;
+    }
+    report("  tracker copied to %s\n", tracker);
+
+    // Step 1: the canary into the home screen, from the same place.
     unlink(CANARY_FILE);
     struct proc_prx_load args;
     memset(&args, 0, sizeof(args));
     strncpy(args.process_name, "SceShellCore", sizeof(args.process_name) - 1);
-    strncpy(args.prx_path, CANARY_PRX, sizeof(args.prx_path) - 1);
+    strncpy(args.prx_path, canary, sizeof(args.prx_path) - 1);
     char marker[200];
     snprintf(marker, sizeof(marker), "loading the canary into SceShellCore at %ld\n", (long)time(NULL));
     write_text(SL_ARMING, marker, strlen(marker));
@@ -755,14 +825,14 @@ static int arm_tracker(void)
     unlink(SL_ARMING);
     sceKernelUsleep(1000000);
     int ran = file_exists(CANARY_FILE);
-    report("  canary into SceShellCore: call %d, result 0x%llx, wrote its file: %s\n", cret, (unsigned long long)args.res, ran ? "yes" : "NO");
+    report("  canary %s into SceShellCore: call %d, result 0x%llx, wrote its file: %s\n", canary, cret, (unsigned long long)args.res, ran ? "yes" : "NO");
     if (cret != 0 || (int64_t)args.res < 0)
         return -5;
     if (!ran)
         return -6;
 
-    // Step 2: the tracker, from inside the package (the PS4 refuses it from /data).
-    return arm_one("SceShellCore", PRX_SRC_ROOT);
+    // Step 2: the tracker.
+    return arm_one("SceShellCore", tracker);
 }
 
 // ---------------------------------------------------------------------------
@@ -874,6 +944,8 @@ int main(void)
             notify("The home screen would not load the canary. Details are in the USB report.");
         else if (armed == -6)
             notify("The canary loaded but could not write its file. Details are in the USB report.");
+        else if (armed == -8)
+            notify("No safe place to load the tracker from was found, so it was not armed. Details are in the USB report.");
         else if (armed == -7)
             notify("Found the tracker log from last time. Collecting it, not arming. Open sleepless again to arm.");
         else if (armed == -4)
