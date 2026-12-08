@@ -314,3 +314,76 @@ void sl_stroke_bezier(sl_canvas *c, sl_point p0, sl_point p1, sl_point p2, sl_po
     }
     sl_stroke_path(c, pts, STEPS + 1, width, color);
 }
+
+// Which segment an angle (0 at the top, growing clockwise, 0..1 turns) is in.
+static int ring_seg(float t, const float *ends, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (t < ends[i])
+            return i;
+    return -1;
+}
+
+void sl_fill_ring(sl_canvas *c, float cx, float cy, float r0, float r1, int n,
+                  const float *frac, const uint32_t *colors)
+{
+    if (n <= 0 || n > 32)
+        return;
+    float ends[32], sum = 0;
+    for (int i = 0; i < n; i++)
+    {
+        sum += frac[i];
+        ends[i] = sum;
+    }
+    const float turn = 6.28318530718f;
+    int x0 = maxi((int)floorf(cx - r1 - 1), c->clip_x0), x1 = mini((int)ceilf(cx + r1 + 1), c->clip_x1);
+    int y0 = maxi((int)floorf(cy - r1 - 1), c->clip_y0), y1 = mini((int)ceilf(cy + r1 + 1), c->clip_y1);
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+        {
+            float dx = x + 0.5f - cx, dy = y + 0.5f - cy, d = sqrtf(dx * dx + dy * dy);
+            if (d > r1 + 1 || d < r0 - 1)
+                continue;
+            float t = atan2f(dx, -dy) / turn;
+            if (t < 0)
+                t += 1;
+            int s = ring_seg(t, ends, n);
+            // Distance in pixels to the nearest segment boundary.
+            float near = 1e9f;
+            for (int i = 0; i < n; i++)
+            {
+                float e = fabsf(t - ends[i]);
+                if (e > 0.5f) e = 1 - e;
+                if (e * turn * d < near) near = e * turn * d;
+            }
+            if (s >= 0 && near > 1.5f && d > r0 + 1 && d < r1 - 1)
+            {
+                sl_blend_pixel(c, x, y, colors[s], 255);
+                continue;
+            }
+            // Edge pixel: 4 x 4 samples.
+            float rs = 0, gs = 0, bs = 0;
+            int cnt = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                {
+                    float px = x + (sx + 0.5f) / 4 - cx, py = y + (sy + 0.5f) / 4 - cy;
+                    float dd = sqrtf(px * px + py * py);
+                    if (dd < r0 || dd > r1)
+                        continue;
+                    float tt = atan2f(px, -py) / turn;
+                    if (tt < 0)
+                        tt += 1;
+                    int k = ring_seg(tt, ends, n);
+                    if (k < 0)
+                        continue;
+                    rs += (colors[k] >> 16) & 255;
+                    gs += (colors[k] >> 8) & 255;
+                    bs += colors[k] & 255;
+                    cnt++;
+                }
+            if (cnt)
+                sl_blend_pixel(c, x, y, SL_RGB((int)(rs / cnt + 0.5f), (int)(gs / cnt + 0.5f), (int)(bs / cnt + 0.5f)),
+                               cnt * 255 / 16);
+        }
+}

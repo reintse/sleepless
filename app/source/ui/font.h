@@ -17,6 +17,7 @@ typedef enum
     SL_FONT_SEMIBOLD,   // Source Sans 3, weight 600
     SL_FONT_BOLD,       // Source Sans 3, weight 700
     SL_FONT_LOGO,       // mononoki Bold, the "sleepless" wordmark
+    SL_FONT_MONO,       // mononoki Regular, file names
     SL_FONT_COUNT
 } sl_font_id;
 
@@ -46,5 +47,10 @@ int sl_line_height(sl_font_id font, int px);
 // Like sl_draw_text, but cuts the text with "…" so it fits max_width.
 int sl_draw_text_fit(sl_canvas *c, sl_font_id font, int px, float x, float y,
                      int max_width, uint32_t color, const char *text);
+
+// Draws text broken into lines at spaces so each fits max_width, line_h apart.
+// Returns the number of lines.
+int sl_draw_text_wrap(sl_canvas *c, sl_font_id font, int px, float x, float y,
+                      int max_width, int line_h, uint32_t color, const char *text);
 
 #endif

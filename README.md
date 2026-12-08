@@ -47,6 +47,26 @@ starts. It writes:
 
 A game suspended in the background still counts as running for now.
 
+## The interface
+
+After setting up the tracker the app opens its interface on the Library tab. All six tabs from the
+design mockup work: Library, Activity, Trophies, Storage, Export and Settings. For now they show the
+mockup's example data (users Ville and Guest-2); reading the tracker's `sessions.log` comes next.
+
+| Button | What it does |
+| --- | --- |
+| D-pad or left stick | Move between controls |
+| Cross | Press, pick or switch what is highlighted |
+| Circle | Close a popup or menu, or go back up to the tab bar |
+| L2 / R2 | Previous / next tab |
+| R1 | Switch between list and graph (Library, Activity, Trophies) |
+| Triangle | Game options (Library), next chart (Storage), export (Export) |
+| Square | Next drive (Storage) |
+
+Settings that change the interface (background waves, game icons, 12 or 24 hour clock, hide system
+apps) take effect straight away. Settings are not saved yet, and the action buttons (back up,
+restore, delete, scan, reinstall, import font) and the Export button only show what they will do.
+
 ## Installing a test build
 
 1. Open the latest run under **Actions → Build sleepless** and download the artifact.
@@ -77,8 +97,8 @@ locally on Linux you need the OpenOrbis PS4 toolchain (`OO_PS4_TOOLCHAIN`), the 
   - `app/source/ui_main.c`: opens the SDL2 window, reads the controller and shows the canvas
 - `tools/`: build helpers (icon generator)
 - `tools/ui_preview/`: draws a screen on a desktop computer and saves it as an image, to check
-  layout without a console (`make -C tools/ui_preview && tools/ui_preview/preview library.ppm`;
-  needs FreeType)
+  layout without a console (`make -C tools/ui_preview && tools/ui_preview/preview out.ppm r2 down x`
+  draws the screen after pressing R2, down and Cross; needs FreeType)
 
 ## Credits
 
@@ -87,7 +107,7 @@ locally on Linux you need the OpenOrbis PS4 toolchain (`OO_PS4_TOOLCHAIN`), the 
   helper in `app/source/main.c` is adapted from it
 - [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, the interface font (SIL Open
   Font License 1.1, see `app/assets/fonts/SourceSans3-OFL.md`)
-- [mononoki](https://github.com/madmalik/mononoki) by Matthias Tellen, the logo font (SIL Open Font
+- [mononoki](https://github.com/madmalik/mononoki) by Matthias Tellen, the logo and file name font (SIL Open Font
   License 1.1, see `app/assets/fonts/mononoki-OFL.txt`)
 - Build setup modelled on [GoldHEN Plugins Repository](https://github.com/GoldHEN/GoldHEN_Plugins_Repository)
   and [Apollo Save Tool](https://github.com/bucanero/apollo-ps4)

@@ -40,6 +40,11 @@ void sl_stroke_rrect(sl_canvas *c, float x, float y, float w, float h, float r, 
 // Soft glow around a box (CSS box-shadow: 0 0 blur color).
 void sl_glow_rrect(sl_canvas *c, float x, float y, float w, float h, float r, float blur, uint32_t color);
 
+// Ring (or pie when r0 is 0) split into n segments, clockwise from the top.
+// frac[i] is each segment's share of the full turn; together at most 1.
+void sl_fill_ring(sl_canvas *c, float cx, float cy, float r0, float r1, int n,
+                  const float *frac, const uint32_t *colors);
+
 void sl_fill_circle(sl_canvas *c, float cx, float cy, float radius, uint32_t color);
 void sl_stroke_circle(sl_canvas *c, float cx, float cy, float radius, float t, uint32_t color);
 

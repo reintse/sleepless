@@ -24,6 +24,7 @@ static const char *k_files[SL_FONT_COUNT] = {
     "SourceSans3-Semibold.ttf",
     "SourceSans3-Bold.ttf",
     "mononoki-Bold.ttf",
+    "mononoki-Regular.ttf",
 };
 
 typedef struct
@@ -306,4 +307,41 @@ int sl_draw_text_fit(sl_canvas *c, sl_font_id font, int px, float x, float y,
             break;
     }
     return sl_draw_text(c, font, px, x, y, SL_ALIGN_LEFT, color, buf);
+}
+
+int sl_draw_text_wrap(sl_canvas *c, sl_font_id font, int px, float x, float y,
+                      int max_width, int line_h, uint32_t color, const char *text)
+{
+    char line[512];
+    int lines = 0;
+    const char *p = text;
+    while (*p)
+    {
+        // Take as many words as fit; always at least one.
+        size_t best = 0, n = 0;
+        for (;;)
+        {
+            const char *sp = strchr(p + n + (n ? 1 : 0), ' ');
+            size_t end = sp ? (size_t)(sp - p) : strlen(p);
+            if (end >= sizeof(line))
+                end = sizeof(line) - 1;
+            memcpy(line, p, end);
+            line[end] = 0;
+            if (best && sl_text_width(font, px, line) > max_width)
+                break;
+            best = end;
+            if (!sp || end == sizeof(line) - 1)
+                break;
+            n = end;
+        }
+        memcpy(line, p, best);
+        line[best] = 0;
+        if (c)
+            sl_draw_text(c, font, px, x, y + lines * line_h, SL_ALIGN_LEFT, color, line);
+        lines++;
+        p += best;
+        while (*p == ' ')
+            p++;
+    }
+    return lines;
 }
