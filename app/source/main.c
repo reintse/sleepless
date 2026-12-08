@@ -1,4 +1,4 @@
-// sleepless test build 0.06
+// sleepless test build 0.07
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.06 (test)"
+#define SL_VERSION      "0.07 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -729,6 +729,87 @@ static int arm_tracker(void)
 }
 
 // ---------------------------------------------------------------------------
+// Probes: work out why GoldHEN cannot load the tracker into a system process.
+
+int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
+
+// Lists running processes (pid and name) so we know the exact process names.
+static void list_processes(const char *usb_dir)
+{
+    report("\n  running processes:\n");
+    int mib[4] = {1 /* CTL_KERN */, 14 /* KERN_PROC */, 8 /* KERN_PROC_PROC */, 0};
+    size_t len = 0;
+    if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0 || len == 0)
+    {
+        report("    could not list processes\n");
+        return;
+    }
+    len += 64 * 1024;
+    unsigned char *buf = malloc(len);
+    if (!buf)
+        return;
+    if (sysctl(mib, 3, buf, &len, NULL, 0) != 0)
+    {
+        report("    could not list processes (second call)\n");
+        free(buf);
+        return;
+    }
+    if (usb_dir)
+    {
+        char path[256];
+        snprintf(path, sizeof(path), "%s/processes.bin", usb_dir);
+        write_text(path, (const char *)buf, len);
+    }
+    int size = *(int *)buf; // ki_structsize
+    report("    %zu bytes, entry size %d\n", len, size);
+    if (size < 0x200 || size > 0x2000)
+    {
+        free(buf);
+        return;
+    }
+    for (size_t off = 0; off + (size_t)size <= len; off += (size_t)size)
+    {
+        int pid = *(int *)(buf + off + 0x48);
+        char name[20];
+        memcpy(name, buf + off + 0x1bf, 19); // ki_comm
+        name[19] = '\0';
+        for (int i = 0; name[i]; i++)
+            if ((unsigned char)name[i] < 32 || (unsigned char)name[i] > 126)
+                name[i] = '?';
+        report("    %5d %s\n", pid, name);
+    }
+    free(buf);
+}
+
+static void probe_load(const char *process, const char *path)
+{
+    struct proc_prx_load args;
+    memset(&args, 0, sizeof(args));
+    strncpy(args.process_name, process, sizeof(args.process_name) - 1);
+    strncpy(args.prx_path, path, sizeof(args.prx_path) - 1);
+    int ret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
+    report("    GoldHEN load %s into '%s': call %d, result 0x%llx\n", path, process, ret, (unsigned long long)args.res);
+}
+
+static void arm_probes(const char *usb_dir)
+{
+    report("\n== Arming probes ==\n");
+    report("  1. a process that does not exist (shows GoldHEN's 'no such process' answer):\n");
+    probe_load("SleeplessNoSuchProcess", PRX_SELF);
+    report("  2. a system library into the home screen (does loading work there at all?):\n");
+    probe_load("SceShellCore", "/system/common/lib/libSceFios2.sprx");
+    probe_load("SceShellCore", "/system/common/lib/libSceNet.sprx");
+    report("  3. the tracker loaded by sleepless itself (is the tracker file loadable at all?):\n");
+    int h = (int)sceKernelLoadStartModule(PRX_SELF, 0, NULL, 0, NULL, NULL);
+    report("    sceKernelLoadStartModule(%s): 0x%08x\n", PRX_SELF, (uint32_t)h);
+    report("  4. the tracker into sleepless through GoldHEN:\n");
+    probe_load("eboot.bin", PRX_SELF);
+    list_processes(usb_dir);
+}
+
+// ---------------------------------------------------------------------------
+
+static int g_probe = 0;
 
 int main(void)
 {
@@ -769,18 +850,30 @@ int main(void)
         else if (armed == -2)
             notify("Tracker loaded but did not report in. Details are in the USB report.");
         else
-            notify("Arming the tracker failed (%d). Details are in the USB report.", armed);
+        {
+            notify("Arming the tracker failed (%d). Running checks, this takes a few seconds...", armed);
+            g_probe = 1;
+        }
     }
 
     char usb[32];
     if (find_usb(usb, sizeof(usb)))
     {
+        if (g_probe)
+        {
+            char dir[128];
+            snprintf(dir, sizeof(dir), "%s/" DIAG_NAME, usb);
+            make_dirs(dir);
+            arm_probes(dir);
+        }
         notify("Copying diagnostics to the USB drive...");
         diagnostics(usb);
         notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close sleepless now.");
     }
     else
     {
+        if (g_probe)
+            arm_probes(NULL);
         report("\nNo writable USB drive found. Diagnostics skipped.\n");
         write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
         notify("No USB drive found, so no diagnostics were saved. Plug one in and open sleepless again.");
