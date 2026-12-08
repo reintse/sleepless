@@ -1,4 +1,4 @@
-// sleepless test build 0.02
+// sleepless test build 0.03
 //
 // This first build has no screen of its own. When you open it, it:
 //   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.02 (test)"
+#define SL_VERSION      "0.03 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -304,6 +304,13 @@ static int install_plugin(void)
     }
     else
     {
+        // Record that there was no plugins.ini, so a later run never "backs up" sleepless's own file.
+        const char *bak = SL_BACKUP_DIR "/plugins.ini.original";
+        if (!file_exists(bak))
+        {
+            const char *none = "; plugins.ini did not exist before sleepless installed its tracker\n";
+            write_text(bak, none, strlen(none));
+        }
         report("  plugins.ini did not exist, creating it\n");
     }
 
@@ -555,6 +562,23 @@ static int diagnostics(const char *usb)
     {
         fclose(g_list);
         g_list = NULL;
+    }
+
+    // The plugin's step-by-step trace, so the report shows how far it got inside games.
+    size_t tlen = 0;
+    char *trace = read_text(SL_DIR "/plugin_trace.log", &tlen);
+    report("\n== Plugin trace (newest last) ==\n");
+    if (trace)
+    {
+        const char *start = trace;
+        if (tlen > 6000)
+            start = trace + tlen - 6000;
+        report("%s", start);
+        free(trace);
+    }
+    else
+    {
+        report("  no trace yet: GoldHEN has not loaded the plugin into any game since it was installed\n");
     }
 
     snprintf(dst, sizeof(dst), "%s/report.txt", base);

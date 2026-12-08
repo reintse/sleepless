@@ -24,6 +24,12 @@
 #define SL_LIVE_DIR   SL_DIR "/live"
 #define SL_SELF_TITLE "SLPL00001"   // the sleepless app itself is never tracked
 #define SL_BEAT_SEC   30
+#define SL_TRACE      SL_DIR "/plugin_trace.log"
+
+// FreeBSD open() flags, used with sceKernelOpen so tracing works even before libc is ready.
+#define SL_O_WRONLY 0x0001
+#define SL_O_APPEND 0x0008
+#define SL_O_CREAT  0x0200
 
 // Test builds show a notification when tracking starts, so you can see it works.
 #ifndef SL_TEST_NOTIFY
@@ -52,6 +58,27 @@ static void notify(const char *text)
     snprintf(req.message, sizeof(req.message), "%s", text);
     strcpy(req.iconUri, "cxml://psnotification/tex_icon_system");
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+}
+
+// Debug trace: one line per step, written with kernel calls only.
+static void trace(const char *fmt, ...)
+{
+    char line[256];
+    va_list args;
+    va_start(args, fmt);
+    int n = vsnprintf(line, sizeof(line) - 1, fmt, args);
+    va_end(args);
+    if (n < 0)
+        return;
+    if (n > (int)sizeof(line) - 2)
+        n = (int)sizeof(line) - 2;
+    line[n++] = '\n';
+    sceKernelMkdir(SL_DIR, 0777);
+    int fd = sceKernelOpen(SL_TRACE, SL_O_WRONLY | SL_O_CREAT | SL_O_APPEND, 0777);
+    if (fd < 0)
+        return;
+    sceKernelWrite(fd, line, (size_t)n);
+    sceKernelClose(fd);
 }
 
 // Keeps log fields on one line and free of the '|' separator.
@@ -102,18 +129,30 @@ int32_t attr_public plugin_load(int32_t argc, const char *argv[])
 {
     (void)argc;
     (void)argv;
+    trace("plugin_load: start, time %ld", (long)time(NULL));
     memset(&g_proc, 0, sizeof(g_proc));
-    if (sys_sdk_proc_info(&g_proc) != 0 || g_proc.titleid[0] == '\0')
+    int pi = sys_sdk_proc_info(&g_proc);
+    g_proc.titleid[sizeof(g_proc.titleid) - 1] = '\0';
+    g_proc.name[sizeof(g_proc.name) - 1] = '\0';
+    trace("plugin_load: proc_info returned %d, title '%s', process '%s'", pi, g_proc.titleid, g_proc.name);
+    if (pi != 0 || g_proc.titleid[0] == '\0')
+    {
+        trace("plugin_load: no title id, not tracking");
         return 0;
+    }
     if (strncmp(g_proc.titleid, SL_SELF_TITLE, strlen(SL_SELF_TITLE)) == 0)
+    {
+        trace("plugin_load: this is sleepless itself, not tracking");
         return 0;
+    }
 
     clean_field(g_proc.titleid);
     clean_field(g_proc.version);
     clean_field(g_proc.name);
 
-    sceKernelMkdir(SL_DIR, 0777);
-    sceKernelMkdir(SL_LIVE_DIR, 0777);
+    int m1 = sceKernelMkdir(SL_DIR, 0777);
+    int m2 = sceKernelMkdir(SL_LIVE_DIR, 0777);
+    trace("plugin_load: mkdir results %d, %d (already existing is fine)", m1, m2);
 
     OrbisUserServiceInitializeParams param;
     memset(&param, 0, sizeof(param));
@@ -121,15 +160,23 @@ int32_t attr_public plugin_load(int32_t argc, const char *argv[])
     sceUserServiceInitialize(&param); // fails harmlessly if the game already did this
     if (sceUserServiceGetInitialUser(&g_user) < 0)
         g_user = -1;
+    trace("plugin_load: user %08x", (uint32_t)g_user);
 
     g_start = time(NULL);
     g_active = true;
     // START|unix time|title id|user id|version|process name
     log_line("START|%ld|%s|%08x|%s|%s\n", (long)g_start, g_proc.titleid, (uint32_t)g_user, g_proc.version, g_proc.name);
 
+    FILE *probe = fopen(SL_LOG, "a");
+    trace("plugin_load: fopen sessions.log %s", probe ? "ok" : "FAILED");
+    if (probe)
+        fclose(probe);
+
     g_run = true;
     OrbisPthread thread;
-    if (scePthreadCreate(&thread, NULL, beat_thread, NULL, "sleepless_beat") != 0)
+    int tr = scePthreadCreate(&thread, NULL, beat_thread, NULL, "sleepless_beat");
+    trace("plugin_load: heartbeat thread %s (%d)", tr == 0 ? "started" : "FAILED", tr);
+    if (tr != 0)
     {
         g_run = false;
         write_live();
@@ -139,6 +186,7 @@ int32_t attr_public plugin_load(int32_t argc, const char *argv[])
     char msg[128];
     snprintf(msg, sizeof(msg), "sleepless is tracking %s", g_proc.titleid);
     notify(msg);
+    trace("plugin_load: notification sent");
 #endif
     return 0;
 }
@@ -147,6 +195,7 @@ int32_t attr_public plugin_unload(int32_t argc, const char *argv[])
 {
     (void)argc;
     (void)argv;
+    trace("plugin_unload: active %d", g_active ? 1 : 0);
     if (!g_active)
         return 0;
     g_run = false;
@@ -160,6 +209,10 @@ int32_t attr_public plugin_unload(int32_t argc, const char *argv[])
 
 int32_t attr_module_hidden module_start(int64_t argc, const void *args)
 {
+    trace("module_start: GoldHEN loaded the plugin");
+#if SL_TEST_NOTIFY
+    notify("sleepless plugin loaded");
+#endif
     return 0;
 }
 
