@@ -73,7 +73,7 @@ static const struct { const char *name, *sub; } k_cats[7] = {
 };
 
 // Text for info rows, rebuilt on every draw.
-static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[64];
+static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[96];
 static char g_tracker[96], g_logs[64], g_since[96], g_read[128], g_hidden[48], g_sys_n[32], g_tool_n[32];
 static char g_backup_desc[128], g_merged_n[32];
 
@@ -112,8 +112,8 @@ static void fill_info(const sl_app *a)
     int installed = 0;
     for (int i = 0; i < d->game_count; i++)
         installed += d->games[i].where == W_INTERNAL || d->games[i].where == W_EXTERNAL;
-    snprintf(g_read, sizeof(g_read), "%d titles " DOT " %d sessions " DOT " %d trophy sets " DOT " %d users", installed,
-             d->session_count, d->trophy_set_count, d->user_count);
+    snprintf(g_read, sizeof(g_read), "%d titles " DOT " %d sessions " DOT " %d trophy sets " DOT " %d user%s", installed,
+             d->session_count, d->trophy_set_count, d->user_count, d->user_count == 1 ? "" : "s");
     int hidden = 0;
     for (int i = 0; i < d->game_count; i++)
         hidden += d->games[i].hidden;
@@ -141,7 +141,9 @@ static void fill_info(const sl_app *a)
         }
         else
             snprintf(g_up, sizeof(g_up), "Unknown");
-        snprintf(g_gh, sizeof(g_gh), "GoldHEN " DOT " %d games with play stats", d->goldhen_titles);
+        char ver[48];
+        sl_plat_goldhen_version(ver, sizeof(ver));
+        snprintf(g_gh, sizeof(g_gh), "%s " DOT " %d games with play stats", ver[0] ? ver : "GoldHEN", d->goldhen_titles);
     }
     int nsys = 0, ntool = 0;
     for (int i = 0; i < d->game_count; i++)

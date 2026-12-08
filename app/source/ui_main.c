@@ -9,6 +9,7 @@
 #include "ui/app.h"
 #include "ui/canvas.h"
 #include "ui/font.h"
+#include "ui/platform.h"
 #include "ui/theme.h"
 
 #include <stdio.h>
@@ -72,7 +73,8 @@ static int feed(sl_app *app, sl_ui *ui, sl_input in)
 static int update_clock(sl_app *app)
 {
     time_t now = time(NULL);
-    struct tm *t = localtime(&now);
+    struct tm tm;
+    struct tm *t = sl_plat_local_tm((long)now, &tm);   // the console's time zone
     if (!t || (t->tm_hour == app->hour && t->tm_min == app->minute))
         return 0;
     app->hour = t->tm_hour;

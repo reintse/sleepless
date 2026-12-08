@@ -30,6 +30,18 @@ typedef struct
 } sl_sysinfo;
 void sl_plat_sysinfo(sl_sysinfo *out);
 
+// Local time. The PS4's C library does not know the console's time zone,
+// so the offset comes from the system settings (time zone and summer time).
+// Seconds to add to UTC to get local time.
+long sl_plat_utc_offset(long t);
+// Local date and time parts of a unix time (like localtime()). Returns out.
+struct tm;
+struct tm *sl_plat_local_tm(long t, struct tm *out);
+
+// The homebrew enabler's version, "GoldHEN v2.4b18.4", or "" when unknown.
+// Read from the GoldHEN payload that PPPwn caches on the console.
+void sl_plat_goldhen_version(char *out, int n);
+
 // Root of the console's files: "" on the PS4, a folder laid out like the
 // console's on the desktop.
 const char *sl_plat_root(void);

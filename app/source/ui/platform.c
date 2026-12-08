@@ -3,7 +3,9 @@
 #include "platform.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static char g_root[256];
 
@@ -12,6 +14,71 @@ const char *sl_plat_root(void) { return g_root; }
 void sl_plat_set_root(const char *root)
 {
     snprintf(g_root, sizeof(g_root), "%s", root ? root : "");
+}
+
+struct tm *sl_plat_local_tm(long t, struct tm *out)
+{
+    // gmtime of the shifted time: the same on the PS4 and the desktop.
+    time_t shifted = (time_t)(t + sl_plat_utc_offset(t));
+    struct tm *p = gmtime(&shifted);
+    if (p)
+        *out = *p;
+    else
+        memset(out, 0, sizeof(*out));
+    return out;
+}
+
+// "GoldHEN v2.4b18.4" inside a payload file: the version is shown in
+// GoldHEN's own boot notification, so the text is in the file.
+static int version_in(const char *path, char *out, int n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    static char buf[4 << 20];
+    size_t len = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[len] = 0;
+    static const char key[] = "GoldHEN v";
+    for (size_t i = 0; i + sizeof(key) < len; i++)
+    {
+        if (buf[i] != 'G' || memcmp(buf + i, key, sizeof(key) - 1) != 0)
+            continue;
+        const char *v = buf + i + sizeof(key) - 1;
+        if (v[0] < '0' || v[0] > '9')
+            continue;
+        int k = 0;
+        while (k < 24 && ((v[k] >= '0' && v[k] <= '9') || v[k] == '.' || (v[k] >= 'a' && v[k] <= 'z')))
+            k++;
+        while (k > 0 && v[k - 1] == '.')
+            k--;
+        snprintf(out, (size_t)n, "GoldHEN v%.*s", k, v);
+        return 1;
+    }
+    return 0;
+}
+
+void sl_plat_goldhen_version(char *out, int n)
+{
+    static char cached[48];
+    static int done;
+    if (!done)
+    {
+        done = 1;
+        static const char *const places[] = {
+            "/data/GoldHEN/payloads/goldhen.bin",   // PPPwn copies it here on the first start
+            "/data/GoldHEN/goldhen.bin",
+            "/mnt/usb0/goldhen.bin",
+            "/mnt/usb1/goldhen.bin",
+        };
+        char p[400];
+        for (size_t k = 0; k < sizeof(places) / sizeof(places[0]) && !cached[0]; k++)
+        {
+            snprintf(p, sizeof(p), "%s%s", g_root, places[k]);
+            version_in(p, cached, sizeof(cached));
+        }
+    }
+    snprintf(out, (size_t)n, "%s", cached);
 }
 
 #ifdef __PS4__
@@ -256,10 +323,34 @@ void sl_plat_sysinfo(sl_sysinfo *out)
     }
 }
 
+long sl_plat_utc_offset(long t)
+{
+    (void)t;
+    // Time zone in minutes east of UTC (Helsinki: 120), and 1 while summer
+    // time is on, as set in Settings, Date and Time.
+    int32_t tz = 0, summer = 0;
+    if (sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_TIME_ZONE, &tz) != 0 || tz < -14 * 60 || tz > 14 * 60)
+        tz = 0;
+    if (sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_SUMMERTIME, &summer) != 0)
+        summer = 0;
+    return (long)(tz + (summer ? 60 : 0)) * 60L;
+}
+
 #else   // desktop preview
 
 #include <stdlib.h>
 #include <sys/statvfs.h>
+
+long sl_plat_utc_offset(long t)
+{
+    time_t tt = (time_t)t;
+    struct tm lt = *localtime(&tt), gt = *gmtime(&tt);
+    // Difference of the two readings, in seconds (works without tm_gmtoff).
+    long days = (lt.tm_year - gt.tm_year) * 366L + (lt.tm_yday - gt.tm_yday);
+    if (lt.tm_year != gt.tm_year)
+        days = lt.tm_year > gt.tm_year ? 1 : -1;
+    return days * 86400L + (lt.tm_hour - gt.tm_hour) * 3600L + (lt.tm_min - gt.tm_min) * 60L;
+}
 
 // Stand-ins come from <root>/preview.txt when it exists:
 //   user|1bb325a1|Name

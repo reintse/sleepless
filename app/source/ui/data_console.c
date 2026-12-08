@@ -574,11 +574,9 @@ static void read_retroarch(sl_data *d)
                             int y, mo, dd, hh = 0, mi = 0, se = 0;
                             if (sscanf(lp, "%d-%d-%d %d:%d:%d", &y, &mo, &dd, &hh, &mi, &se) >= 3)
                             {
-                                struct tm tmv;
-                                memset(&tmv, 0, sizeof(tmv));
-                                tmv.tm_year = y - 1900; tmv.tm_mon = mo - 1; tmv.tm_mday = dd;
-                                tmv.tm_hour = hh; tmv.tm_min = mi; tmv.tm_sec = se; tmv.tm_isdst = -1;
-                                d->games[gi].ra_last = (long)mktime(&tmv);
+                                // RetroArch writes local time: back to UTC with the console's offset.
+                                long local = sl_days_from_civil(y, mo, dd) * 86400L + hh * 3600L + mi * 60L + se;
+                                d->games[gi].ra_last = local - sl_plat_utc_offset(local);
                             }
                         }
                         d->retroarch_logs++;
