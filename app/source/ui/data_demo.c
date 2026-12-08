@@ -104,9 +104,9 @@ void sl_load_demo(sl_data *d)
     snprintf(d->firmware, sizeof(d->firmware), "13.02");
     d->user_count = 2;
     d->users[0].id = 0x1bb325a1;
-    snprintf(d->users[0].name, sizeof(d->users[0].name), "Ville");
+    snprintf(d->users[0].name, sizeof(d->users[0].name), "User1");
     d->users[1].id = 0x1bb325a2;
-    snprintf(d->users[1].name, sizeof(d->users[1].name), "Guest-2");
+    snprintf(d->users[1].name, sizeof(d->users[1].name), "User2");
     d->initial_user = d->users[0].id;
     d->tracker_seen = d->today + 23 * 3600L;
     d->internal.known = 1;
