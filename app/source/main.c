@@ -1,4 +1,4 @@
-// sleepless test build 0.11
+// sleepless test build 0.12
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.11 (test)"
+#define SL_VERSION      "0.12 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -712,52 +712,71 @@ static int arm_one(const char *process, const char *path)
 }
 
 
-// Candidate places for the tracker, as printf patterns for the file name.
-// RetroArch on this PS4 loads its cores from /data/self/retroarch/cores/*.self.
-static const char *g_places[] = {
-    "/data/self/sleepless/%s.self",
-    "/data/self/%s.self",
-    "/data/self/sleepless/%s.sprx",
-    "/data/self/retroarch/cores/%s.self",
-    "/system_tmp/%s.prx",
+// ---------------------------------------------------------------------------
+// The system partition. The PS4 only loads code from trusted places that stay
+// mounted; writable folders like /data are refused (0.11), and the sleepless
+// package disappears when sleepless closes (0.10). Itemzflow keeps its daemon
+// in /system/vsh/app/ITEM00002 for the same reason. sleepless adds one small
+// folder, /system/sleepless, and puts the system partition back to read-only.
+
+#define SYS_DIR    "/system/sleepless"
+#define SYS_DEVICE "/dev/da0x4.crypt"
+#define SL_MNT_RDONLY 0x00000001
+#define SL_MNT_UPDATE 0x00010000
+
+struct sl_iovec
+{
+    void *base;
+    size_t len;
 };
 
-// Loads the canary into sleepless itself from each candidate place. Returns 0
-// and the first place that worked (as a pattern) in out.
-static int find_load_path(char *out, size_t out_len)
+static int remount_system(int read_only)
 {
-    report("  testing places with the canary, loaded into sleepless itself:\n");
-    int found = -1;
-    for (size_t i = 0; i < sizeof(g_places) / sizeof(g_places[0]); i++)
+    static const char *pairs[][2] = {
+        {"fstype", "exfatfs"}, {"fspath", "/system"}, {"from", SYS_DEVICE},
+        {"large", "yes"}, {"timezone", "static"}, {"async", ""},
+        {"ignoreacl", ""}, {"dirmask", "511"}, {"mask", "511"},
+    };
+    struct sl_iovec iov[18];
+    int n = 0;
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++)
     {
-        char path[160];
-        snprintf(path, sizeof(path), g_places[i], "sleepless_canary");
-        char dir[160];
-        snprintf(dir, sizeof(dir), "%s", path);
-        char *slash = strrchr(dir, '/');
-        if (slash)
-            *slash = '\0';
-        make_dirs(dir);
-        if (copy_file(CANARY_PRX, path, 1024 * 1024) <= 0)
-        {
-            report("    %s: could not copy\n", path);
-            continue;
-        }
-        unlink(CANARY_FILE);
-        int h = (int)sceKernelLoadStartModule(path, 0, NULL, 0, NULL, NULL);
-        int ran = file_exists(CANARY_FILE);
-        report("    %s: 0x%08x, ran: %s\n", path, (uint32_t)h, ran ? "yes" : "no");
-        if (h >= 0 && ran && found < 0)
-            found = (int)i;
-        else
-            unlink(path); // keep only the copy that works
+        iov[n].base = (void *)pairs[i][0];
+        iov[n++].len = strlen(pairs[i][0]) + 1;
+        iov[n].base = (void *)pairs[i][1];
+        iov[n++].len = strlen(pairs[i][1]) + 1;
     }
-    // Leave nothing behind in RetroArch's folder unless it is the one that works.
-    if (found < 0)
-        return -1;
-    snprintf(out, out_len, "%s", g_places[found]);
-    report("  using %s\n", out);
-    return 0;
+    int flags = SL_MNT_UPDATE | (read_only ? SL_MNT_RDONLY : 0);
+    return sl_syscall(378 /* nmount */, iov, n, flags);
+}
+
+// Copies src into /system/sleepless/<name>. Returns 0 on success.
+static int copy_to_system(const char *src, const char *name, char *out, size_t out_len)
+{
+    snprintf(out, out_len, SYS_DIR "/%s", name);
+    if (file_exists(out) && file_size(out) == file_size(src))
+    {
+        report("  %s is already in place\n", out);
+        return 0;
+    }
+    if (!is_dir(SYS_DIR) && mkdir(SYS_DIR, 0777) != 0)
+    {
+        int rw = remount_system(0);
+        report("  made the system partition writable: %s (%d)\n", rw == 0 ? "yes" : "NO", rw);
+        if (rw != 0)
+            return -1;
+        int mk = mkdir(SYS_DIR, 0777);
+        report("  created %s: %s\n", SYS_DIR, mk == 0 || is_dir(SYS_DIR) ? "yes" : "NO");
+    }
+    long long c = copy_file(src, out, 8 * 1024 * 1024);
+    if (c <= 0)
+    {
+        int rw = remount_system(0);
+        report("  made the system partition writable: %s (%d)\n", rw == 0 ? "yes" : "NO", rw);
+        c = copy_file(src, out, 8 * 1024 * 1024);
+    }
+    report("  copied %s: %lld bytes\n", out, c);
+    return c > 0 ? 0 : -1;
 }
 
 // Returns 0 when armed now, 1 when it was already armed, negative on failure.
@@ -791,26 +810,28 @@ static int arm_tracker(void)
         report("  the tracker file is missing, cannot arm\n");
         return -3;
     }
-    // The tracker must load from a place that stays mounted. 0.10 loaded it from
-    // inside the sleepless package, which unmounts when sleepless closes, and the
-    // home screen crashed. So first find a lasting place the PS4 accepts, using
-    // the harmless canary loaded into sleepless itself.
-    char where[128];
-    if (find_load_path(where, sizeof(where)) != 0)
+    // The tracker must load from a trusted place that stays mounted: the system partition.
+    char tracker[160];
+    char canary[160];
+    int c1 = copy_to_system(CANARY_PRX, "sleepless_canary.sprx", canary, sizeof(canary));
+    int c2 = c1 == 0 ? copy_to_system(PRX_SRC_ROOT, "sleepless_tracker.sprx", tracker, sizeof(tracker)) : -1;
+    int ro = remount_system(1);
+    report("  system partition back to read-only: %s (%d)\n", ro == 0 ? "yes" : "no", ro);
+    if (c1 != 0 || c2 != 0)
     {
-        report("  no lasting place accepted the canary; not arming\n");
+        report("  could not put the files on the system partition; not arming\n");
         return -8;
     }
-    char tracker[160];
-    snprintf(tracker, sizeof(tracker), where, "sleepless_tracker");
-    char canary[160];
-    snprintf(canary, sizeof(canary), where, "sleepless_canary");
-    if (copy_file(PRX_SRC_ROOT, tracker, 8 * 1024 * 1024) <= 0)
+
+    // Step 0: the canary into sleepless itself, from the system partition.
+    unlink(CANARY_FILE);
+    int h = (int)sceKernelLoadStartModule(canary, 0, NULL, 0, NULL, NULL);
+    report("  canary into sleepless: 0x%08x, ran: %s\n", (uint32_t)h, file_exists(CANARY_FILE) ? "yes" : "no");
+    if (h < 0)
     {
-        report("  could not copy the tracker to %s\n", tracker);
-        return -3;
+        report("  the PS4 will not load code from the system partition either; not arming\n");
+        return -8;
     }
-    report("  tracker copied to %s\n", tracker);
 
     // Step 1: the canary into the home screen, from the same place.
     unlink(CANARY_FILE);
@@ -945,7 +966,7 @@ int main(void)
         else if (armed == -6)
             notify("The canary loaded but could not write its file. Details are in the USB report.");
         else if (armed == -8)
-            notify("No safe place to load the tracker from was found, so it was not armed. Details are in the USB report.");
+            notify("The tracker could not be placed on the system partition, so it was not armed. Details are in the USB report.");
         else if (armed == -7)
             notify("Found the tracker log from last time. Collecting it, not arming. Open sleepless again to arm.");
         else if (armed == -4)

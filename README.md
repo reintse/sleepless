@@ -22,10 +22,13 @@ When you open the sleepless app it:
 1. **Copies the tracker** (`sleepless_tracker.prx`) to `/data/self/sleepless/` (system processes only load code from allowed folders) and to `/data/GoldHEN/plugins/`. It also adds it
    under `[default]` in `/data/GoldHEN/plugins.ini` for setups where the plugin loader works. The
    original `plugins.ini` is backed up once to `/data/sleepless/backup/plugins.ini.original`.
-2. **Arms the tracker.** It asks GoldHEN to load the tracker into the PS4 home screen process
-   (`SceShellCore`). From there it checks every 10 seconds which games are running and logs them.
-   This lasts until the next restart, so open sleepless once after each boot (after WebKitty and
-   GoldHEN). Opening it again while armed does nothing.
+2. **Arms the tracker.** The PS4 only loads code into the home screen from trusted places that stay
+   mounted, so sleepless copies the tracker to `/system/sleepless/` (like Itemzflow keeps its daemon
+   in `/system/vsh/app/ITEM00002`) and sets the system partition back to read-only. It then asks
+   GoldHEN to load the tracker into the PS4 home screen process (`SceShellCore`). From there it
+   checks every 10 seconds which games are running and logs them. This lasts until the next
+   restart, so open sleepless once after each boot (after WebKitty and GoldHEN). Opening it again
+   while armed does nothing.
 3. **Saves diagnostics to a USB drive**, if one is plugged in, in a `sleepless-diagnostics` folder:
    folder listings, the system's app databases, trophy databases, RetroArch play logs, GoldHEN's
    plugin config and the tracker's log. Nothing is sent anywhere.
@@ -51,7 +54,8 @@ A game suspended in the background still counts as running for now.
 
 ## Removing the tracker
 
-Restart the PS4 (the tracker is gone until sleepless is opened again). To remove the files, copy
+Restart the PS4 (the tracker is gone until sleepless is opened again). To remove the files, delete
+`/system/sleepless` (with an FTP client that can write to the system partition) and copy
 `/data/sleepless/backup/plugins.ini.original` back over `/data/GoldHEN/plugins.ini`, or delete the
 `sleepless_tracker.prx` line from `plugins.ini`.
 
