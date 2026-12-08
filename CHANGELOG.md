@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0
+
+The first public release. Everything from the test builds below, tested on a PS4 with GoldHEN.
+See [docs/FEATURES.md](docs/FEATURES.md) for the full list.
+
 ## 0.19 (test, last before 1.0)
 
 - Fixed: *Start game* could shut the console down. It sent the system launch settings in the wrong

@@ -1,4 +1,4 @@
-// sleepless test build 0.19
+// sleepless 1.0
 //
 // When you open it, it:
 //   1. gets full file access from GoldHEN and tidies up after old test builds,
@@ -30,7 +30,7 @@
 #include "ui/icons.h"
 #include "ui/store.h"
 
-#define SL_VERSION      "0.19 (test)"
+#define SL_VERSION      "1.0"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"

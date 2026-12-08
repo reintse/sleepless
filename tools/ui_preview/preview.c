@@ -71,7 +71,7 @@ int main(int argc, char **argv)
         sl_data_set_root(getenv("SL_ROOT"));
     static sl_app app;
     static sl_ui ui;
-    sl_app_init(&app, "0.19 (preview)");
+    sl_app_init(&app, "1.0 (preview)");
     sl_app_started(&app);
     if (getenv("SL_LOG"))
         fputs(sl_data_get()->load_log, stderr);
