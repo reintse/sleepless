@@ -1,4 +1,4 @@
-// sleepless test build 0.09
+// sleepless test build 0.10
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.09 (test)"
+#define SL_VERSION      "0.10 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -31,6 +31,8 @@
 #define PRX_SRC         "/app0/assets/misc/" PRX_NAME
 // After GoldHEN grants full access the app sees the real root, where /app0 does not exist.
 #define PRX_SRC_ROOT    "/mnt/sandbox/pfsmnt/SLPL00001-app0/assets/misc/" PRX_NAME
+#define CANARY_PRX      "/mnt/sandbox/pfsmnt/SLPL00001-app0/assets/misc/sleepless_canary.prx"
+#define CANARY_FILE     "/data/sleepless/canary.txt"
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
 // System processes only load code from allowed folders; HEN allows /data/self.
@@ -725,7 +727,7 @@ static int arm_tracker(void)
     if (!file_exists(first))
     {
         write_text(first, "1\n", 2);
-        report("  first run of 0.09: only collecting the crash log from 0.08, not arming\n");
+        report("  first run since 0.08: only collecting the crash log, not arming\n");
         return -4;
     }
     long age = watcher_age();
@@ -740,17 +742,28 @@ static int arm_tracker(void)
         report("  the tracker file is missing, cannot arm\n");
         return -3;
     }
-    // Try each process with each copy until one loads.
-    // The copy inside the sleepless package comes first: 0.07 showed the PS4
-    // refuses to load the tracker from /data, even into sleepless itself.
-    static const char *procs[] = {"SceShellCore", "SceShellUI"};
-    static const char *paths[] = {PRX_SRC_ROOT, PRX_SELF, PRX_DST};
-    int r = -1;
-    for (int p = 0; p < 2 && r == -1; p++)
-        for (int f = 0; f < 3 && r == -1; f++)
-            if (file_exists(paths[f]))
-                r = arm_one(procs[p], paths[f]);
-    return r;
+    // Step 1: the canary, a tiny module that only writes CANARY_FILE.
+    unlink(CANARY_FILE);
+    struct proc_prx_load args;
+    memset(&args, 0, sizeof(args));
+    strncpy(args.process_name, "SceShellCore", sizeof(args.process_name) - 1);
+    strncpy(args.prx_path, CANARY_PRX, sizeof(args.prx_path) - 1);
+    char marker[200];
+    snprintf(marker, sizeof(marker), "loading the canary into SceShellCore at %ld\n", (long)time(NULL));
+    write_text(SL_ARMING, marker, strlen(marker));
+    int cret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
+    unlink(SL_ARMING);
+    sceKernelUsleep(1000000);
+    int ran = file_exists(CANARY_FILE);
+    report("  canary into SceShellCore: call %d, result 0x%llx, wrote its file: %s\n", cret, (unsigned long long)args.res, ran ? "yes" : "NO");
+    if (cret != 0 || (int64_t)args.res < 0)
+        return -5;
+    if (!ran)
+        return -6;
+
+    // Step 2: the tracker, from inside the package (the PS4 refuses it from /data).
+    unlink(SL_DIR "/plugin_trace.log");
+    return arm_one("SceShellCore", PRX_SRC_ROOT);
 }
 
 // ---------------------------------------------------------------------------
@@ -856,6 +869,10 @@ int main(void)
             notify("sleepless is armed and tracking games until the next restart.");
         else if (armed == -2)
             notify("Tracker loaded but did not report in. Details are in the USB report.");
+        else if (armed == -5)
+            notify("The home screen would not load the canary. Details are in the USB report.");
+        else if (armed == -6)
+            notify("The canary loaded but could not write its file. Details are in the USB report.");
         else if (armed == -4)
             notify("The last arming attempt restarted the PS4, so sleepless did not try again. Collecting the crash log...");
         else

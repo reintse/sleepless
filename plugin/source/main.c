@@ -76,6 +76,22 @@ static void notify(const char *text)
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 
+// First sign of life, using no libc at all (no formatting).
+static void trace_raw(const char *text)
+{
+    sceKernelMkdir(SL_DIR, 0777);
+    int fd = sceKernelOpen(SL_TRACE, SL_O_WRONLY | SL_O_CREAT | SL_O_APPEND, 0777);
+    if (fd < 0)
+        return;
+    size_t n = 0;
+    while (text[n])
+        n++;
+    sceKernelWrite(fd, text, n);
+    sceKernelClose(fd);
+}
+
+#define STEP(text) trace_raw(text "\n")
+
 // Debug trace: one line per step, written with kernel calls only.
 static void trace(const char *fmt, ...)
 {
@@ -326,14 +342,21 @@ static int scan_sandbox(int pass)
 static void *watch_thread(void *arg)
 {
     (void)arg;
-    trace("watcher: thread running, user %08x", (uint32_t)current_user());
+    STEP("watcher: thread running, asking for the current user");
+    int32_t u = current_user();
+    STEP("watcher: got the current user");
+    trace("watcher: user %08x", (uint32_t)u);
     sceKernelMkdir(SL_DIR, 0777);
     sceKernelMkdir(SL_LIVE_DIR, 0777);
     int pass = 0;
     int beat = 0;
     while (g_watch)
     {
+        if (pass == 0)
+            STEP("watcher: first look at /mnt/sandbox");
         int r = scan_sandbox(pass);
+        if (pass == 0)
+            STEP("watcher: first look done");
         if (r < 0 && pass < 3)
             trace("watcher: could not open " SL_SANDBOX " (%d)", r);
 
@@ -364,22 +387,24 @@ static void *watch_thread(void *arg)
 
 static void start_watcher(void)
 {
-    trace("watcher: checking for an earlier watcher");
+    STEP("watcher: checking for an earlier watcher");
     if (watcher_alive())
     {
         trace("watcher: another watcher is already running, not starting a second one");
         return;
     }
     // Claim the heartbeat at once so a second load right after this one backs off.
+    STEP("watcher: claiming the heartbeat file");
     char text[64];
     snprintf(text, sizeof(text), "%ld|start\n", (long)time(NULL));
     write_file(SL_ALIVE, text);
 
-    trace("watcher: heartbeat claimed, creating thread");
+    STEP("watcher: heartbeat claimed, creating thread");
     memset(g_games, 0, sizeof(g_games));
     g_watch = true;
     OrbisPthread thread;
     int tr = scePthreadCreate(&thread, NULL, watch_thread, NULL, "sleepless_watch");
+    STEP("watcher: thread call returned");
     trace("watcher: thread %s (%d)", tr == 0 ? "created" : "FAILED", tr);
     if (tr != 0)
     {
@@ -388,7 +413,9 @@ static void start_watcher(void)
         return;
     }
 #if SL_TEST_NOTIFY
+    STEP("watcher: sending the notification");
     notify("sleepless is watching for games until the next restart");
+    STEP("watcher: notification sent");
 #endif
 }
 
@@ -479,20 +506,6 @@ int32_t attr_public plugin_unload(int32_t argc, const char *argv[])
     return 0;
 }
 
-// First sign of life, using no libc at all (no formatting).
-static void trace_raw(const char *text)
-{
-    sceKernelMkdir(SL_DIR, 0777);
-    int fd = sceKernelOpen(SL_TRACE, SL_O_WRONLY | SL_O_CREAT | SL_O_APPEND, 0777);
-    if (fd < 0)
-        return;
-    size_t n = 0;
-    while (text[n])
-        n++;
-    sceKernelWrite(fd, text, n);
-    sceKernelClose(fd);
-}
-
 int32_t attr_module_hidden module_start(int64_t argc, const void *args)
 {
     trace_raw("module_start: entered\n");
@@ -501,6 +514,7 @@ int32_t attr_module_hidden module_start(int64_t argc, const void *args)
     trace_raw("module_start: asking GoldHEN for process info\n");
     int pi = sys_sdk_proc_info(&me);
     trace_raw("module_start: process info returned\n");
+    STEP("module_start: formatting the first trace line (uses the C library)");
     me.name[sizeof(me.name) - 1] = '\0';
     me.titleid[sizeof(me.titleid) - 1] = '\0';
     trace("module_start: loaded into '%s' (title '%s', proc_info %d, time %ld)", me.name, me.titleid, pi, (long)time(NULL));
@@ -508,6 +522,7 @@ int32_t attr_module_hidden module_start(int64_t argc, const void *args)
     // Anywhere else, sleepless injected us into a system process: watch from here.
     if (pi == 0 && strcmp(me.name, "eboot.bin") != 0)
         start_watcher();
+    STEP("module_start: done");
     return 0;
 }
 
