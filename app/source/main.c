@@ -1,4 +1,4 @@
-// sleepless test build 0.10
+// sleepless test build 0.11
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.10 (test)"
+#define SL_VERSION      "0.11 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -43,6 +43,7 @@
 // Exists only while an arming attempt runs. If it is still there at start, the
 // last attempt crashed the PS4, so sleepless does not try again on its own.
 #define SL_ARMING       SL_DIR "/arming_in_progress.txt"
+#define SL_TRACE_FILE   SL_DIR "/plugin_trace.log"
 
 // ---------------------------------------------------------------------------
 // GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
@@ -722,20 +723,19 @@ static int arm_tracker(void)
         report("  not trying again; the tracker trace below shows how far it got\n");
         return -4;
     }
-    // 0.08 crashed the PS4 without leaving a marker, so the first 0.09 run only collects logs.
-    const char *first = SL_DIR "/first_run_0.09.txt";
-    if (!file_exists(first))
-    {
-        write_text(first, "1\n", 2);
-        report("  first run since 0.08: only collecting the crash log, not arming\n");
-        return -4;
-    }
     long age = watcher_age();
     report("  last watcher heartbeat: %ld s ago (-1 = never)\n", age);
     if (age >= 0 && age < 60)
     {
         report("  already armed since this boot, nothing to do\n");
         return 1;
+    }
+    // A tracker log from an earlier session is collected before anything else,
+    // so a crash log is never lost. Arming waits for the next time sleepless opens.
+    if (file_exists(SL_TRACE_FILE))
+    {
+        report("  found the tracker log from an earlier session; collecting it, not arming this time\n");
+        return -7;
     }
     if (!file_exists(PRX_SRC_ROOT) && !file_exists(PRX_SELF) && !file_exists(PRX_DST))
     {
@@ -762,7 +762,6 @@ static int arm_tracker(void)
         return -6;
 
     // Step 2: the tracker, from inside the package (the PS4 refuses it from /data).
-    unlink(SL_DIR "/plugin_trace.log");
     return arm_one("SceShellCore", PRX_SRC_ROOT);
 }
 
@@ -830,6 +829,7 @@ static void arm_probes(const char *usb_dir)
 // ---------------------------------------------------------------------------
 
 static int g_probe = 0;
+static int armed_result = 0;
 
 int main(void)
 {
@@ -863,6 +863,7 @@ int main(void)
     else
     {
         int armed = arm_tracker();
+        armed_result = armed;
         if (armed == 1)
             notify("sleepless is already tracking since this restart.");
         else if (armed == 0)
@@ -873,6 +874,8 @@ int main(void)
             notify("The home screen would not load the canary. Details are in the USB report.");
         else if (armed == -6)
             notify("The canary loaded but could not write its file. Details are in the USB report.");
+        else if (armed == -7)
+            notify("Found the tracker log from last time. Collecting it, not arming. Open sleepless again to arm.");
         else if (armed == -4)
             notify("The last arming attempt restarted the PS4, so sleepless did not try again. Collecting the crash log...");
         else
@@ -894,6 +897,12 @@ int main(void)
         }
         notify("Copying diagnostics to the USB drive...");
         diagnostics(usb);
+        if (armed_result == -7)
+        {
+            char keep[128];
+            snprintf(keep, sizeof(keep), SL_DIR "/plugin_trace_%ld.log", (long)time(NULL));
+            rename(SL_TRACE_FILE, keep);
+        }
         notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close sleepless now.");
     }
     else
