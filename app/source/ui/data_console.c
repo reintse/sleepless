@@ -833,6 +833,22 @@ static void read_trophies(sl_data *d)
             }
             t.last = parse_utc(col_text(st, 13));
             t.game = game_for_trophies(d, t.npcomm, t.name);
+            if (t.game < 0 && t.npcomm[0] && t.name[0])
+            {
+                // A game that is no longer installed: list it by its trophy set,
+                // so it still shows in the Library with its trophies.
+                sl_game g;
+                init_game(&g, t.npcomm, t.name);
+                snprintf(g.npcomm, sizeof(g.npcomm), "%s", t.npcomm);
+                g.where = W_UNINSTALLED;
+                t.game = sl_data_add_game(d, &g);
+            }
+            if (t.game >= 0)
+            {
+                d->games[t.game].trophy_sets++;
+                if (!d->games[t.game].npcomm[0])
+                    snprintf(d->games[t.game].npcomm, sizeof(d->games[t.game].npcomm), "%s", t.npcomm);
+            }
 
             sqlite3_stmt *fl = prepare(d, db,
                 "SELECT grade, hidden, unlocked, time_unlocked, time_unlocked_uc, title, description "
@@ -883,25 +899,73 @@ static void read_trophies(sl_data *d)
 // ---------------------------------------------------------------------------
 // Drives
 
+// A drive's size is believed only when it is real: an empty mount point
+// (such as /mnt/ext0 with no extended storage) reports a tiny size, and a
+// folder on the internal drive reports the internal drive's size.
+static int real_drive(const sl_data *d, const sl_drive *dr)
+{
+    if (!dr->known || dr->total < 1e9 || dr->free > dr->total)
+        return 0;
+    if (d->internal.known && dr->total == d->internal.total && dr->free == d->internal.free)
+        return 0;
+    return 1;
+}
+
+static void fs_name(const char *fs, char *out, size_t n)
+{
+    if (strstr(fs, "exfat"))
+        snprintf(out, n, "exFAT");
+    else if (strstr(fs, "msdos") || strstr(fs, "fat"))
+        snprintf(out, n, "FAT32");
+    else if (strstr(fs, "ntfs"))
+        snprintf(out, n, "NTFS");
+    else if (strstr(fs, "ufs"))
+        snprintf(out, n, "PS4 format");
+    else
+        snprintf(out, n, "%s", fs);
+}
+
 static void read_drives(sl_data *d)
 {
-    char p[300], fs[16];
+    char p[300], fs[16] = "";
     path_of(p, sizeof(p), "/user");
     d->internal.known = sl_plat_drive_space(p, &d->internal.total, &d->internal.free, NULL, 0) == 0;
     path_of(p, sizeof(p), "/mnt/ext0");
-    d->external.known = is_dir(p) && sl_plat_drive_space(p, &d->external.total, &d->external.free, NULL, 0) == 0;
+    d->external.known = is_dir(p) && sl_plat_drive_space(p, &d->external.total, &d->external.free, fs, sizeof(fs)) == 0;
+    if (d->external.known)
+        sl_data_log(d, "  /mnt/ext0: %.0f bytes, %.0f free, %s", d->external.total, d->external.free, fs);
+    d->external.known = real_drive(d, &d->external);
     d->usb_path[0] = 0;
     d->usb.known = 0;
+    memset(&d->external_card, 0, sizeof(d->external_card));
+    d->external_name[0] = 0;
     for (int i = 0; i < 8; i++)
     {
+        sl_drive u;
+        memset(&u, 0, sizeof(u));
         path_of(p, sizeof(p), "/mnt/usb%d", i);
-        if (is_dir(p) && sl_plat_drive_space(p, &d->usb.total, &d->usb.free, fs, sizeof(fs)) == 0)
+        if (!is_dir(p) || sl_plat_drive_space(p, &u.total, &u.free, fs, sizeof(fs)) != 0)
+            continue;
+        u.known = 1;
+        sl_data_log(d, "  /mnt/usb%d: %.0f bytes, %.0f free, %s", i, u.total, u.free, fs);
+        if (!d->usb.known)
         {
-            d->usb.known = 1;
+            d->usb = u;
             snprintf(d->usb_path, sizeof(d->usb_path), "%s", p);
             snprintf(d->usb_fs, sizeof(d->usb_fs), "%s", fs);
-            break;
         }
+        if (!d->external.known && !d->external_card.known && real_drive(d, &u))
+        {
+            char f[16];
+            fs_name(fs, f, sizeof(f));
+            d->external_card = u;
+            snprintf(d->external_name, sizeof(d->external_name), "USB drive (%s)", f);
+        }
+    }
+    if (d->external.known)
+    {
+        d->external_card = d->external;
+        snprintf(d->external_name, sizeof(d->external_name), "Extended storage");
     }
     sl_data_log(d, "drives: internal %s, external %s, USB %s", d->internal.known ? "read" : "unknown",
                 d->external.known ? "read" : "none", d->usb_path[0] ? d->usb_path : "none");
@@ -962,4 +1026,14 @@ int sl_load_console(sl_data *d, const char *root)
     }
     sl_store_remember_titles(d);
     return d->game_count > 0 || d->session_count > 0;
+}
+
+void sl_console_apply_kinds(sl_data *d)
+{
+    for (int i = 0; i < d->game_count; i++)
+    {
+        int k = sl_store_game_kind(d->games[i].id);
+        if (k >= K_GAME && k <= K_SYSTEM)
+            d->games[i].kind = (sl_kind)k;
+    }
 }

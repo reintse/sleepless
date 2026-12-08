@@ -19,8 +19,14 @@ void sl_plat_set_root(const char *root)
 #include <orbis/UserService.h>
 #include <orbis/SystemService.h>
 #include <orbis/libkernel.h>
+#include <orbis/Net.h>
+#include <orbis/NetCtl.h>
+#include <time.h>
+#include <stddef.h>
 
 int sl_syscall(int num, ...);   // main.c
+int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
+int sceKernelGetCpuTemperature(int *temp);
 
 // The user service needs starting once; "already started" is fine too.
 static void user_service(void)
@@ -143,6 +149,95 @@ int sl_plat_launch(const char *title_id)
     return fn(title_id, NULL, &p);
 }
 
+// Southbridge chips by hw.sce_subsys_subid (from ps4-which-southbridge).
+static const struct { uint32_t id; const char *name; } k_southbridges[] = {
+    { 0x10100, "Aeolia A0" }, { 0x10200, "Aeolia A1" }, { 0x10300, "Aeolia A2" },
+    { 0x20100, "Belize A0" }, { 0x20200, "Belize B0" },
+    { 0x30100, "Baikal A0" }, { 0x30200, "Baikal B0" }, { 0x30201, "Baikal B1" },
+    { 0x40100, "Belize 2 A0" },
+};
+
+void sl_plat_sysinfo(sl_sysinfo *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->cpu_temp = -1;
+    out->uptime = -1;
+
+    // Network: the connection in use.
+    static int net_started;
+    if (!net_started)
+    {
+        // "Already started" errors are fine.
+        sceNetInit();
+        sceNetCtlInit();
+        net_started = 1;
+    }
+    OrbisNetCtlInfo info;
+    memset(&info, 0, sizeof(info));
+    if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS, &info) == 0 && info.ip_address[0])
+    {
+        info.ip_address[sizeof(info.ip_address) - 1] = 0;
+        snprintf(out->ip, sizeof(out->ip), "%s", info.ip_address);
+    }
+    memset(&info, 0, sizeof(info));
+    if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_ETHER_ADDR, &info) == 0)
+    {
+        const unsigned char *m = (const unsigned char *)info.ether_addr;
+        if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5])
+            snprintf(out->mac, sizeof(out->mac), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+    }
+    memset(&info, 0, sizeof(info));
+    if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_DEVICE, &info) == 0)
+    {
+        if (info.device == 0)
+            snprintf(out->connection, sizeof(out->connection), "Wired (LAN)");
+        else
+        {
+            OrbisNetCtlInfo ss;
+            memset(&ss, 0, sizeof(ss));
+            if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_SSID, &ss) == 0 && ss.ssid[0])
+            {
+                ss.ssid[sizeof(ss.ssid) - 1] = 0;
+                snprintf(out->connection, sizeof(out->connection), "Wi-Fi (%s)", ss.ssid);
+            }
+            else
+                snprintf(out->connection, sizeof(out->connection), "Wi-Fi");
+        }
+    }
+    if (!out->ip[0] && !out->connection[0])
+        snprintf(out->connection, sizeof(out->connection), "Not connected");
+
+    // Southbridge.
+    uint64_t id = 0;
+    size_t len = sizeof(id);
+    if (sysctlbyname("hw.sce_subsys_subid", &id, &len, NULL, 0) == 0 && len >= 4)
+    {
+        uint32_t v = (uint32_t)id;
+        const char *name = NULL;
+        for (size_t i = 0; i < sizeof(k_southbridges) / sizeof(k_southbridges[0]); i++)
+            if (k_southbridges[i].id == v)
+                name = k_southbridges[i].name;
+        if (name)
+            snprintf(out->southbridge, sizeof(out->southbridge), "%s (0x%X)", name, v);
+        else if (v)
+            snprintf(out->southbridge, sizeof(out->southbridge), "Unknown (0x%X)", v);
+    }
+
+    int t = 0;
+    if (sceKernelGetCpuTemperature(&t) == 0 && t > 0 && t < 150)
+        out->cpu_temp = t;
+
+    // Time since the console started (FreeBSD's kern.boottime).
+    struct { int64_t sec; int64_t usec; } boot = { 0, 0 };
+    len = sizeof(boot);
+    if (sysctlbyname("kern.boottime", &boot, &len, NULL, 0) == 0 && boot.sec > 0)
+    {
+        long up = (long)time(NULL) - (long)boot.sec;
+        if (up >= 0 && up < 400L * 86400)
+            out->uptime = up;
+    }
+}
+
 #else   // desktop preview
 
 #include <stdlib.h>
@@ -226,6 +321,19 @@ int sl_plat_launch(const char *title_id)
 {
     (void)title_id;
     return -1;
+}
+
+//   ip|192.168.1.20   mac|...   connection|...   southbridge|...   temp|52   uptime|3600
+void sl_plat_sysinfo(sl_sysinfo *out)
+{
+    char v[64];
+    memset(out, 0, sizeof(*out));
+    preview_value("ip", NULL, out->ip, sizeof(out->ip));
+    preview_value("mac", NULL, out->mac, sizeof(out->mac));
+    preview_value("connection", NULL, out->connection, sizeof(out->connection));
+    preview_value("southbridge", NULL, out->southbridge, sizeof(out->southbridge));
+    out->cpu_temp = preview_value("temp", NULL, v, sizeof(v)) ? atoi(v) : -1;
+    out->uptime = preview_value("uptime", NULL, v, sizeof(v)) ? atol(v) : -1;
 }
 
 #endif

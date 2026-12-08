@@ -37,7 +37,7 @@ static int append_line(const char *name, const char *line)
 // ---------------------------------------------------------------------------
 // Edits
 
-typedef enum { E_HIDE, E_STATUS, E_DELSESSION, E_DELGAME, E_DELALL } edit_kind;
+typedef enum { E_HIDE, E_STATUS, E_KIND, E_DELSESSION, E_DELGAME, E_DELALL } edit_kind;
 
 typedef struct
 {
@@ -81,6 +81,12 @@ static int parse_edit(const char *line, edit *e)
     else if (strcmp(kind, "status") == 0 && n >= 3)
     {
         e->kind = E_STATUS;
+        snprintf(e->title, sizeof(e->title), "%s", a);
+        e->value = atoi(b);
+    }
+    else if (strcmp(kind, "kind") == 0 && n >= 3)
+    {
+        e->kind = E_KIND;
         snprintf(e->title, sizeof(e->title), "%s", a);
         e->value = atoi(b);
     }
@@ -170,6 +176,14 @@ static int last_value(edit_kind kind, const char *title, int fallback)
 
 int sl_store_game_hidden(const char *title) { return last_value(E_HIDE, title, 0); }
 int sl_store_game_status(const char *title) { return last_value(E_STATUS, title, -1); }
+int sl_store_game_kind(const char *title) { return last_value(E_KIND, title, -1); }
+
+int sl_store_set_kind(const char *title, int kind)
+{
+    char line[96];
+    snprintf(line, sizeof(line), "kind|%s|%d", title, kind);
+    return save_edit(line);
+}
 
 int sl_store_hidden_count(void)
 {

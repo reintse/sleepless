@@ -1,4 +1,4 @@
-// sleepless test build 0.16
+// sleepless test build 0.17
 //
 // When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -25,7 +25,7 @@
 #include "ui_main.h"
 #include "ui/data.h"
 
-#define SL_VERSION      "0.16 (test)"
+#define SL_VERSION      "0.17 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -132,7 +132,9 @@ static void notify(const char *fmt, ...)
     req.unk3 = 0;
     req.useIconImageUri = 1;
     req.targetId = -1;
-    strcpy(req.iconUri, "cxml://psnotification/tex_icon_system");
+    // sleepless's own icon (the one on the home screen). ShellUI can read
+    // /user/appmeta, which holds it for every installed app.
+    strcpy(req.iconUri, "/user/appmeta/SLPL00001/icon0.png");
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 

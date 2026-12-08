@@ -21,11 +21,13 @@ static const char *const k_drive_names[] = { "Internal drive", "External drive",
 typedef struct { char name[128]; float gb; uint32_t color; int game; } part;
 
 #define C_FREE SL_HEX(0x1f3260)
-#define MAX_PARTS 14
+#define MAX_PARTS 24
+#define NAMED_GAMES 14   // games shown by name; any smaller ones are counted together
 
-static const uint32_t k_game_colors[] = {
+static const uint32_t k_game_colors[NAMED_GAMES] = {
     SL_HEX(0xe8c877), SL_HEX(0x4c8dff), SL_HEX(0xa98be0), SL_HEX(0xf08a5d), SL_HEX(0x5fb3e8),
-    SL_HEX(0xc9895b), SL_HEX(0xd99ac8), SL_HEX(0x9cc47a),
+    SL_HEX(0xc9895b), SL_HEX(0xd99ac8), SL_HEX(0x9cc47a), SL_HEX(0xe86f7a), SL_HEX(0x6fd3a8),
+    SL_HEX(0xb7c4e0), SL_HEX(0xf2b25c), SL_HEX(0x7a8cf0), SL_HEX(0xc2e06a),
 };
 
 typedef struct { part p[MAX_PARTS + 1]; int n; float cap, used; int known; } breakdown;
@@ -69,7 +71,7 @@ static void build(const sl_app *a, breakdown *b)
             int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t;
         }
     float other_games = 0, apps = 0, known = 0, saves = 0;
-    int named = 0;
+    int named = 0, others = 0;
     for (int k = 0; k < n; k++)
     {
         const sl_game *g = &d->games[order[k]];
@@ -77,17 +79,20 @@ static void build(const sl_app *a, breakdown *b)
         known += gb;
         if (g->homebrew || g->sys)
             apps += gb;
-        else if (named < 7)
+        else if (named < NAMED_GAMES)
         {
             part *p = &b->p[b->n++];
             snprintf(p->name, sizeof(p->name), "%s", g->name);
             p->gb = gb;
-            p->color = k_game_colors[named % 8];
+            p->color = k_game_colors[named];
             p->game = order[k];
             named++;
         }
         else
+        {
             other_games += gb;
+            others++;
+        }
     }
     if (drive != 1)
         for (int i = 0; i < d->game_count; i++)
@@ -95,9 +100,9 @@ static void build(const sl_app *a, breakdown *b)
     if (other_games > 0)
     {
         part *p = &b->p[b->n++];
-        snprintf(p->name, sizeof(p->name), "Other games");
+        snprintf(p->name, sizeof(p->name), "%d smaller game%s", others, others == 1 ? "" : "s");
         p->gb = other_games;
-        p->color = SL_HEX(0xb08cd9);
+        p->color = SL_HEX(0x5d6b85);
         p->game = -1;
     }
     if (apps > 0)
@@ -126,11 +131,8 @@ static void build(const sl_app *a, breakdown *b)
         p->color = SL_HEX(0x8d9bb3);
         p->game = -1;
     }
-    for (int i = 1; i < b->n; i++)     // biggest first, ties keep their order
-        for (int j = i; j > 0 && b->p[j].gb > b->p[j - 1].gb; j--)
-        {
-            part t = b->p[j]; b->p[j] = b->p[j - 1]; b->p[j - 1] = t;
-        }
+    // Order: the named games (already biggest first), then the groups as
+    // added (smaller games, apps, saves, system), then free space.
     b->used = b->known ? used : known;
     if (!b->known)
         b->cap = known;
@@ -205,7 +207,9 @@ static void draw_tiles(sl_canvas *c)
 {
     const sl_data *d = sl_data_get();
     drive_tile(c, 56, "Internal drive", &d->internal, SL_C_LOGO_BRIGHT, "The console did not report its size");
-    drive_tile(c, 512, "External drive", &d->external, SL_HEX(0x7fd6c4), "No extended storage connected");
+    char label[100];
+    snprintf(label, sizeof(label), "External drive%s%s", d->external_name[0] ? " " DOT " " : "", d->external_name);
+    drive_tile(c, 512, label, &d->external_card, SL_HEX(0x7fd6c4), "No extended storage or USB drive connected");
 
     int big = -1, games = 0, in = 0, ext = 0, apps = 0;
     for (int i = 0; i < d->game_count; i++)
@@ -261,8 +265,8 @@ static float chip(sl_ui *ui, int id, float right, float y, sl_glyph g, const cha
 
 static void draw_round(sl_app *a, sl_canvas *c, const breakdown *b)
 {
-    float frac[16];
-    uint32_t col[16];
+    float frac[MAX_PARTS + 1];
+    uint32_t col[MAX_PARTS + 1];
     for (int i = 0; i < b->n; i++)
     {
         frac[i] = b->p[i].gb / b->cap;
@@ -279,16 +283,19 @@ static void draw_round(sl_app *a, sl_canvas *c, const breakdown *b)
         sl_draw_text(c, SL_FONT_LIGHT, 56, 285, 667, SL_ALIGN_CENTER, SL_C_TEXT, pct);
         sl_draw_text(c, SL_FONT_REGULAR, 16, 285, 735, SL_ALIGN_CENTER, SL_C_TEXT_MUTED, sub);
     }
-    float y = 718 - (b->n * 32 - 8) / 2.0f;
-    for (int i = 0; i < b->n; i++, y += 32)
+    // Rows get closer together when there are many, to fit the panel.
+    float pitch = b->n <= 14 ? 32 : 532.0f / b->n;
+    int px = pitch >= 30 ? 17 : 16;
+    float y = 718 - (b->n * pitch - 8) / 2.0f;
+    for (int i = 0; i < b->n; i++, y += pitch)
     {
         char p[16], v[24];
         fmt_pct(p, sizeof(p), b->p[i].gb / b->cap);
         fmt_gb(v, sizeof(v), b->p[i].gb);
         swatch(c, 541, y + 5, &b->p[i]);
-        sl_draw_text_fit(c, SL_FONT_REGULAR, 17, 567, y, 340, SL_C_TEXT, b->p[i].name);
-        sl_draw_text(c, SL_FONT_REGULAR, 17, 978, y, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, p);
-        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, 1091, y, SL_ALIGN_RIGHT, SL_C_TEXT, v);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, px, 567, y, 340, SL_C_TEXT, b->p[i].name);
+        sl_draw_text(c, SL_FONT_REGULAR, px, 978, y, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, p);
+        sl_draw_text(c, SL_FONT_SEMIBOLD, px, 1091, y, SL_ALIGN_RIGHT, SL_C_TEXT, v);
     }
 }
 
@@ -298,21 +305,24 @@ static void draw_bars(sl_canvas *c, const breakdown *b)
     for (int i = 0; i < b->n; i++)
         if (b->p[i].gb > max)
             max = b->p[i].gb;
+    float pitch = b->n <= 12 ? 42 : 536.0f / b->n, bh = pitch - 12, r = bh < 20 ? bh / 2 : 10;
+    int px = pitch >= 36 ? 17 : 15;
     float y = 454;
-    for (int i = 0; i < b->n; i++, y += 42)
+    for (int i = 0; i < b->n; i++, y += pitch)
     {
         char v[24];
+        float ty = y + (bh - sl_line_height(SL_FONT_REGULAR, px)) / 2;
         fmt_gb(v, sizeof(v), b->p[i].gb);
-        sl_draw_text_fit(c, SL_FONT_REGULAR, 17, 85, y + 3, 226, SL_C_TEXT, b->p[i].name);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, px, 85, ty, 226, SL_C_TEXT, b->p[i].name);
         float f = b->p[i].gb / max;
         if (f < 0.01f)
             f = 0.01f;
-        sl_fill_rrect(c, 321, y, 654, 30, 10, SL_C_CAL_0);
+        sl_fill_rrect(c, 321, y, 654, bh, r, SL_C_CAL_0);
         float w = 654 * f;
-        sl_fill_rrect(c, 321, y, w, 30, w < 20 ? w / 2 : 10, b->p[i].color);
+        sl_fill_rrect(c, 321, y, w, bh, w < 2 * r ? w / 2 : r, b->p[i].color);
         if (b->p[i].color == C_FREE)
-            sl_stroke_rrect(c, 321, y, w, 30, 10, 1, SL_C_R1_BORDER);
-        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, 1091, y + 3, SL_ALIGN_RIGHT, SL_C_TEXT, v);
+            sl_stroke_rrect(c, 321, y, w, bh, r, 1, SL_C_R1_BORDER);
+        sl_draw_text(c, SL_FONT_SEMIBOLD, px, 1091, ty, SL_ALIGN_RIGHT, SL_C_TEXT, v);
     }
 }
 
@@ -322,7 +332,7 @@ static void draw_stacked(sl_canvas *c, const breakdown *b)
     float total = 1006 - 3.0f * (b->n - 1), sum = 0;
     for (int i = 0; i < b->n; i++)
         sum += b->p[i].gb;
-    float w[16];
+    float w[MAX_PARTS + 1];
     for (int i = 0; i < b->n; i++)
     {
         w[i] = b->p[i].gb / sum * total;
@@ -346,7 +356,7 @@ static void draw_stacked(sl_canvas *c, const breakdown *b)
     }
     for (int i = 0; i < b->n; i++)
     {
-        float lx = i % 2 ? 608 : 85, y = 538 + (i / 2) * 36;
+        float lx = i % 2 ? 608 : 85, y = 538 + (i / 2) * (b->n <= 24 ? 36 : 30);
         char v[24];
         fmt_gb(v, sizeof(v), b->p[i].gb);
         swatch(c, lx, y + 5, &b->p[i]);
@@ -355,7 +365,7 @@ static void draw_stacked(sl_canvas *c, const breakdown *b)
     }
 }
 
-#define BIG_ROWS 6
+#define BIG_ROWS 8
 
 static int largest(int *out)
 {
@@ -388,28 +398,28 @@ static void draw_largest(sl_app *a, sl_ui *ui)
     for (int i = 0; i < n; i++)
     {
         const sl_game *g = &d->games[big[i]];
-        float y = 444 + 68 * i;
+        float y = 440 + 52 * i;
         if (sl_ui_is_focus(ui, ID_BIG0 + i))
         {
-            sl_fill_rrect(c, 1155, y - 8, 694, 60, 14, SL_C_ROW_SELECTED);
-            sl_draw_focus(c, 1155, y - 8, 694, 60, 14, 3);
+            sl_fill_rrect(c, 1155, y - 5, 694, 48, 12, SL_C_ROW_SELECTED);
+            sl_draw_focus(c, 1155, y - 5, 694, 48, 12, 3);
         }
         int tx = 1167;
         if (a->set.t[ST_ICONS])
         {
-            sl_draw_game_icon2(c, g->name, 1167, y, 32, 9, 12);
+            sl_draw_game_icon2(c, g, 1167, y + 1, 36, 9, 12);
             tx = 1211;
         }
         int ext = g->where == W_EXTERNAL;
-        int bw = sl_draw_badge_right(c, 1729, y + 4, 24, 13, ext ? SL_C_BADGE_EXT_BG : SL_C_BADGE_INT_BG,
+        int bw = sl_draw_badge_right(c, 1729, y + 1, 24, 13, ext ? SL_C_BADGE_EXT_BG : SL_C_BADGE_INT_BG,
                                      ext ? SL_C_BADGE_EXT_FG : SL_C_BADGE_INT_FG, ext ? "External" : "Internal");
-        sl_draw_text_fit(c, SL_FONT_REGULAR, 17, tx, y + 4, 1729 - bw - 14 - tx, SL_C_TEXT, g->name);
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 17, tx, y + 1, 1729 - bw - 14 - tx, SL_C_TEXT, g->name);
         char v[24];
         sl_size_label(g->bytes, v, sizeof(v));
-        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, 1837, y + 4, SL_ALIGN_RIGHT, SL_C_TEXT, v);
-        sl_draw_bar(c, 1167, y + 38, 670, 6, 3, (float)(g->bytes / d->games[big[0]].bytes), SL_C_CAL_0,
+        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, 1837, y + 1, SL_ALIGN_RIGHT, SL_C_TEXT, v);
+        sl_draw_bar(c, tx, y + 30, 1837 - tx, 5, 2.5f, (float)(g->bytes / d->games[big[0]].bytes), SL_C_CAL_0,
                     ext ? SL_HEX(0x7fd6c4) : SL_C_LOGO_BRIGHT);
-        sl_ui_add(ui, ID_BIG0 + i, 1155, y - 8, 694, 60);
+        sl_ui_add(ui, ID_BIG0 + i, 1155, y - 5, 694, 48);
     }
 
     // Installed games nobody has played for 90 days (or since tracking began,

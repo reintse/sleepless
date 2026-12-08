@@ -17,9 +17,10 @@ enum
 {
     ID_TILE2 = 101, ID_TILE3, ID_TILE4,
     ID_CAL = 110,
-    ID_STORAGE = 120, ID_SORT, ID_HIDE_SYS, ID_GRAPH,
+    ID_STORAGE = 120, ID_SORT, ID_HIDE_SYS, ID_GRAPH, ID_HIDE_TOOLS,
     ID_POP_RANGE0 = 400, ID_POP_CLOSE = 410,
     ID_OPT_ROW0 = 420, ID_OPT_CLOSE = 430,
+    OPT_ROWS = 6,
     ID_SES0 = 440, ID_SES_BACK = 470,
     ID_ROW0 = 1000,         // + position in the shown list
 };
@@ -99,12 +100,14 @@ static const shown_list *build_list(const sl_app *a)
             continue;
         if (a->lib.filter && g->where != where_of[a->lib.filter])
             continue;
-        if (a->set.t[ST_HIDE_SYS] && g->sys)
+        if (a->set.t[ST_HIDE_SYS] && g->kind == K_SYSTEM)
+            continue;
+        if (a->set.t[ST_HIDE_TOOLS] && g->kind == K_TOOL)
             continue;
         if (!a->set.t[ST_RETRO] && g->where == W_RETROARCH)
             continue;
         // Uninstalled titles are only worth listing with some history.
-        if (g->where == W_UNINSTALLED && L->all[i].m == 0 && L->all[i].s == 0)
+        if (g->where == W_UNINSTALLED && L->all[i].m == 0 && L->all[i].s == 0 && !g->trophy_sets)
             continue;
         L->g[L->n++] = i;
     }
@@ -270,12 +273,14 @@ static void draw_calendar(sl_app *a, sl_ui *ui)
     }
     int hk = a->lib.hi + off;
     int hx = 345 + (hk / 7) * 22, hy = 360 + (hk % 7) * 22;
-    if (sl_ui_is_focus(ui, ID_CAL))
+    if (sl_ui_is_focus(ui, ID_CAL) && a->lib.cal_on)
     {
         // A dark gap first, so the ring stands out even next to bright days.
         sl_stroke_rrect(c, hx - 3, hy - 3, 24, 24, 7, 3, SL_C_BG);
         sl_draw_focus(c, hx - 6, hy - 6, 30, 30, 10, 3);
     }
+    else if (sl_ui_is_focus(ui, ID_CAL))
+        sl_draw_focus(c, 56, 341, 1808, 188, SL_RADIUS_PANEL, 3);   // the whole calendar
     else
         sl_stroke_rrect(c, hx - 2, hy - 2, 22, 22, 7, 1.5f, SL_C_TEXT_MUTED);
     int cols = (SL_DAYS - 1 + off) / 7 + 1;
@@ -300,7 +305,7 @@ static void draw_row(sl_app *a, sl_ui *ui, const shown_list *L, int pos, int y)
     }
     int icons = a->set.t[ST_ICONS];
     if (icons)
-        sl_draw_game_icon2(c, g->name, ROW_X + 20, y + 9, 44, SL_RADIUS_ICON, 16);
+        sl_draw_game_icon2(c, g, ROW_X + 20, y + 9, 44, SL_RADIUS_ICON, 16);
     int tx = icons ? ROW_X + 78 : ROW_X + 20;
 
     const char *badge;
@@ -327,7 +332,7 @@ static void draw_row(sl_app *a, sl_ui *ui, const shown_list *L, int pos, int y)
         snprintf(sub, sizeof(sub), "%s " DOT " counted by %s before tracking", id,
                  g->where == W_RETROARCH ? "RetroArch" : "GoldHEN");
     else
-        snprintf(sub, sizeof(sub), "%s " DOT " %s", id, g->sys ? "system app" : "not played since tracking began");
+        snprintf(sub, sizeof(sub), "%s " DOT " %s", id, g->kind == K_SYSTEM ? "system app" : g->kind == K_TOOL ? "homebrew tool" : g->trophy_sets && g->where == W_UNINSTALLED ? "trophies only, not installed" : "not played since tracking began");
     int text_w = ROW_X + 696 - bw - 16 - tx;
     sl_draw_text_fit(c, SL_FONT_SEMIBOLD, 18, tx, y + 8, text_w, SL_C_TEXT, g->name);
     sl_draw_text_fit(c, SL_FONT_REGULAR, 14, tx, y + 34, text_w, SL_C_TEXT_MUTED, sub);
@@ -376,6 +381,7 @@ static void draw_list(sl_app *a, sl_ui *ui, const shown_list *L)
     sl_w_select(ui, ID_STORAGE, 77, 566, 189, 42, "Storage", k_filters[a->lib.filter]);
     sl_w_select(ui, ID_SORT, 278, 566, 150, 42, "Sort", k_sorts[a->lib.sort]);
     sl_w_check(ui, ID_HIDE_SYS, 440, 577, "Hide system apps", a->set.t[ST_HIDE_SYS], 15, SL_C_TEXT_SOFT);
+    sl_w_check(ui, ID_HIDE_TOOLS, 626, 577, "Hide tools", a->set.t[ST_HIDE_TOOLS], 15, SL_C_TEXT_SOFT);
     if (a->lib.graph)
         sl_w_chip(ui, ID_GRAPH, 833, 569, 84, 36, SL_GLYPH_R1, "List", 15);
     else
@@ -450,7 +456,7 @@ static void draw_details(sl_app *a, sl_ui *ui, int gi, const shown_list *L)
         return;
     }
     const sl_game *g = &d->games[gi];
-    sl_draw_game_icon2(c, g->name, x, 568, 64, 16, 22);
+    sl_draw_game_icon2(c, g, x, 568, 64, 16, 22);
     sl_draw_text_fit(c, SL_FONT_LIGHT, 28, x + 80, 580, 600, SL_C_TEXT, g->name);
     const char *badge;
     uint32_t bg, fg;
@@ -518,7 +524,7 @@ static void draw_details(sl_app *a, sl_ui *ui, int gi, const shown_list *L)
     float chip_x = x;
     char t[96], m[32];
     int any = 0;
-    if (g->gh_secs >= 0)
+    if (g->gh_secs >= 0 && (g->where == W_RETROARCH || sl_goldhen_shown()))
     {
         fmt_secs(m, sizeof(m), g->gh_secs);
         if (g->where == W_RETROARCH)
@@ -620,7 +626,7 @@ static void draw_day(sl_app *a, sl_ui *ui)
         int tx = x + 14;
         if (a->set.t[ST_ICONS])
         {
-            sl_draw_game_icon2(c, g->name, x + 8, y + 6, 32, 9, 12);
+            sl_draw_game_icon2(c, g, x + 8, y + 6, 32, 9, 12);
             tx = x + 52;
         }
         char from[16], to[16], span[48], len[16], name[160];
@@ -737,12 +743,14 @@ static void draw_pop(sl_app *a, sl_ui *ui)
 
 typedef struct { char label[64]; const char *sub; int danger, disabled; } opt_row;
 
-static int option_rows(sl_app *a, opt_row rows[5])
+static const char *const k_kind_names[3] = { "Game", "Homebrew tool", "System app" };
+
+static int option_rows(sl_app *a, opt_row rows[OPT_ROWS])
 {
     const sl_data *d = sl_data_get();
     const sl_game *g = &d->games[a->lib.sel];
     int played = g_list.all[a->lib.sel].s > 0;
-    memset(rows, 0, sizeof(opt_row) * 5);
+    memset(rows, 0, sizeof(opt_row) * OPT_ROWS);
     snprintf(rows[0].label, sizeof(rows[0].label), "Start game");
     rows[0].sub = g->where == W_UNINSTALLED ? "Not installed" : g->where == W_RETROARCH ? "Open RetroArch to play it"
                                                                                       : "Closes sleepless and starts it";
@@ -750,16 +758,20 @@ static int option_rows(sl_app *a, opt_row rows[5])
     snprintf(rows[1].label, sizeof(rows[1].label), "Status: %s",
              g->status >= 0 && g->status < SL_STATUS_COUNT ? sl_status_names[g->status] : "Not set");
     rows[1].sub = "Used for the Backloggd export. Press to change.";
-    snprintf(rows[2].label, sizeof(rows[2].label), "Fix playtime");
-    rows[2].sub = played ? "Remove a session that ran by mistake" : "No tracked sessions to fix";
-    rows[2].disabled = !played;
-    snprintf(rows[3].label, sizeof(rows[3].label), "Hide from Library");
-    rows[3].sub = "Still counted in totals. Undo in Settings, Data.";
-    snprintf(rows[4].label, sizeof(rows[4].label), "Delete this game's history");
-    rows[4].sub = played ? "Asks you to confirm first" : "No tracked sessions to delete";
-    rows[4].danger = 1;
-    rows[4].disabled = !played;
-    return 5;
+    snprintf(rows[2].label, sizeof(rows[2].label), "Type: %s", k_kind_names[g->kind]);
+    rows[2].sub = g->kind == K_GAME ? "Press to file it under homebrew tools or system apps"
+                : g->kind == K_TOOL ? "Hidden with \"Hide tools\". Press to change."
+                                    : "Hidden with \"Hide system apps\". Press to change.";
+    snprintf(rows[3].label, sizeof(rows[3].label), "Fix playtime");
+    rows[3].sub = played ? "Remove a session that ran by mistake" : "No tracked sessions to fix";
+    rows[3].disabled = !played;
+    snprintf(rows[4].label, sizeof(rows[4].label), "Hide from Library");
+    rows[4].sub = "Still counted in totals. Undo in Settings, Data.";
+    snprintf(rows[5].label, sizeof(rows[5].label), "Delete this game's history");
+    rows[5].sub = played ? "Asks you to confirm first" : "No tracked sessions to delete";
+    rows[5].danger = 1;
+    rows[5].disabled = !played;
+    return OPT_ROWS;
 }
 
 // The profile's sessions of the selected game, newest first.
@@ -787,7 +799,7 @@ static void draw_options(sl_app *a, sl_ui *ui)
 {
     sl_canvas *c = ui->c;
     draw_panel_frame(c, ui, "Game options", sl_data_get()->games[a->lib.sel].name);
-    opt_row rows[5];
+    opt_row rows[OPT_ROWS];
     int n = option_rows(a, rows);
     for (int i = 0; i < n; i++)
     {
@@ -861,7 +873,7 @@ void sl_library_draw(sl_app *a, sl_ui *ui)
     int found = 0;
     for (int i = 0; i < L->n; i++)
         found |= L->g[i] == a->lib.sel;
-    if (!found && L->n)
+    if (!found && L->n && !a->lib.opt)
         a->lib.sel = L->g[0];
     if (a->lib.scroll > L->n - ROWS_VISIBLE)
         a->lib.scroll = L->n > ROWS_VISIBLE ? L->n - ROWS_VISIBLE : 0;
@@ -871,14 +883,29 @@ void sl_library_draw(sl_app *a, sl_ui *ui)
     draw_header(a, ui);
     draw_calendar(a, ui);
     draw_list(a, ui, L);
-    if (sl_ui_is_focus(ui, ID_CAL))
+    if (!sl_ui_is_focus(ui, ID_CAL))
+        a->lib.cal_on = 0;
+    if (a->lib.cal_on)
         draw_day(a, ui);
     else
         draw_details(a, ui, L->n ? a->lib.sel : -1, L);
 
-    static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE };
-    static const char *const labels[] = { "Select", "Back", "Game options" };
-    sl_app_hints(ui->c, g, labels, 3);
+    if (sl_ui_is_focus(ui, ID_CAL))
+    {
+        static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE }, g_on[] = { SL_GLYPH_CIRCLE };
+        static const char *const on[] = { "Done with days" };
+        static const char *const off[] = { "Choose a day", "Back" };
+        if (a->lib.cal_on)
+            sl_app_hints(ui->c, g_on, on, 1);
+        else
+            sl_app_hints(ui->c, g, off, 2);
+    }
+    else
+    {
+        static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE };
+        static const char *const labels[] = { "Select", "Back", "Game options" };
+        sl_app_hints(ui->c, g, labels, 3);
+    }
 
     if (a->lib.pop)
         draw_pop(a, ui);
@@ -908,7 +935,7 @@ static void select_pos(sl_app *a, sl_ui *ui, const shown_list *L, int pos)
     ui->focus = ID_ROW0 + pos;
 }
 
-static int is_toolbar(int f) { return f == ID_STORAGE || f == ID_SORT || f == ID_HIDE_SYS || f == ID_GRAPH; }
+static int is_toolbar(int f) { return f == ID_STORAGE || f == ID_SORT || f == ID_HIDE_SYS || f == ID_HIDE_TOOLS || f == ID_GRAPH; }
 
 static void close_panel(sl_app *a, sl_ui *ui)
 {
@@ -940,11 +967,20 @@ static void run_option(sl_app *a, sl_ui *ui, int row)
         break;
     }
     case 2:
+    {
+        sl_kind next = (sl_kind)((g->kind + 1) % 3);
+        if (sl_store_set_kind(g->id, (int)next) == 0)
+            ((sl_game *)g)->kind = next;
+        else
+            sl_toast(a, "Could not save the type to %s.", sl_store_dir());
+        break;
+    }
+    case 3:
         a->lib.opt = 2;
         a->lib.ses_scroll = 0;
         ui->focus = ID_SES0;
         break;
-    case 3:
+    case 4:
     {
         char name[128];
         snprintf(name, sizeof(name), "%s", g->name);
@@ -958,7 +994,7 @@ static void run_option(sl_app *a, sl_ui *ui, int row)
         close_panel(a, ui);
         break;
     }
-    case 4:
+    case 5:
     {
         char text[420];
         int all = a->profile >= sl_profile_all();
@@ -1039,7 +1075,7 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
         if (in == SL_IN_CIRCLE || (in == SL_IN_CROSS && f == ID_SES_BACK))
         {
             a->lib.opt = 1;
-            ui->focus = ID_OPT_ROW0 + 2;
+            ui->focus = ID_OPT_ROW0 + 3;
             return 1;
         }
         if (f >= ID_SES0 && f < ID_SES0 + SES_VISIBLE)
@@ -1098,7 +1134,7 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
             close_panel(a, ui);
             return 1;
         }
-        if (in == SL_IN_CROSS && ui->focus >= ID_OPT_ROW0 && ui->focus < ID_OPT_ROW0 + 5)
+        if (in == SL_IN_CROSS && ui->focus >= ID_OPT_ROW0 && ui->focus < ID_OPT_ROW0 + OPT_ROWS)
             run_option(a, ui, ui->focus - ID_OPT_ROW0);
         else if (in <= SL_IN_RIGHT)
             sl_ui_move(ui, in);
@@ -1123,17 +1159,14 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
         return 1;
     }
 
-    // Calendar: the d-pad moves the highlighted day until it reaches an edge.
-    if (f == ID_CAL && in <= SL_IN_RIGHT)
+    // Calendar: first the whole calendar has focus. Cross chooses it, then the
+    // d-pad moves between days (staying inside the calendar) until Circle.
+    if (f == ID_CAL && !a->lib.cal_on)
     {
-        int hi = a->lib.hi, row = (hi + cal_offset(a)) % 7, next = hi;
-        if (in == SL_IN_UP && row > 0 && hi > 0) next = hi - 1;
-        if (in == SL_IN_DOWN && row < 6 && hi + 1 < SL_DAYS) next = hi + 1;
-        if (in == SL_IN_LEFT && hi - 7 >= 0) next = hi - 7;
-        if (in == SL_IN_RIGHT && hi + 7 < SL_DAYS) next = hi + 7;
-        if (next != hi)
+        if (in == SL_IN_CROSS)
         {
-            a->lib.hi = next;
+            a->lib.cal_on = 1;
+            a->lib.hi = SL_DAYS - 1;
             return 1;
         }
         if (in == SL_IN_DOWN)
@@ -1142,6 +1175,23 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
             return 1;
         }
         return 0;
+    }
+    if (f == ID_CAL && in == SL_IN_CIRCLE)
+    {
+        a->lib.cal_on = 0;
+        return 1;
+    }
+    if (f == ID_CAL && in == SL_IN_CROSS)
+        return 1;
+    if (f == ID_CAL && in <= SL_IN_RIGHT)
+    {
+        int hi = a->lib.hi, row = (hi + cal_offset(a)) % 7, next = hi;
+        if (in == SL_IN_UP && row > 0 && hi > 0) next = hi - 1;
+        if (in == SL_IN_DOWN && row < 6 && hi + 1 < SL_DAYS) next = hi + 1;
+        if (in == SL_IN_LEFT && hi - 7 >= 0) next = hi - 7;
+        if (in == SL_IN_RIGHT && hi + 7 < SL_DAYS) next = hi + 7;
+        a->lib.hi = next;
+        return 1;
     }
 
     // Game list: moving selects; the list scrolls to keep the selection whole.
@@ -1185,6 +1235,10 @@ int sl_library_input(sl_app *a, sl_ui *ui, sl_input in)
         a->set.t[ST_HIDE_SYS] = !a->set.t[ST_HIDE_SYS];
         sl_app_save_settings(a);
         return 1;
+    case ID_HIDE_TOOLS:
+        a->set.t[ST_HIDE_TOOLS] = !a->set.t[ST_HIDE_TOOLS];
+        sl_app_save_settings(a);
+        return 1;
     case ID_GRAPH: a->lib.graph = !a->lib.graph; return 1;
     case ID_STORAGE: sl_menu_open(a, ui, f, k_filters, 5, a->lib.filter); return 1;
     case ID_SORT: sl_menu_open(a, ui, f, k_sorts, 3, a->lib.sort); return 1;
@@ -1223,8 +1277,10 @@ void sl_library_show_game(sl_app *a, sl_ui *ui, int game)
     a->lib.filter = 0;
     a->lib.graph = 0;
     a->tab = TAB_LIBRARY;
-    if (g->sys && a->set.t[ST_HIDE_SYS])
+    if (g->kind == K_SYSTEM && a->set.t[ST_HIDE_SYS])
         a->set.t[ST_HIDE_SYS] = 0;
+    if (g->kind == K_TOOL && a->set.t[ST_HIDE_TOOLS])
+        a->set.t[ST_HIDE_TOOLS] = 0;
     if (g->where == W_RETROARCH)
         a->set.t[ST_RETRO] = 1;
     const shown_list *L = build_list(a);

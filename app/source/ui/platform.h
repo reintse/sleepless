@@ -17,6 +17,19 @@ void sl_plat_firmware(char *out, int n);            // "13.02", "" when unknown
 int  sl_plat_drive_space(const char *path, double *total, double *free_bytes, char *fs_type, int fs_n);
 // Starts a game or app. Returns 0 when the console accepted it.
 int  sl_plat_launch(const char *title_id);
+// What Settings, About shows besides the name and system software.
+// Text fields are "" and numbers -1 when the console won't say.
+typedef struct
+{
+    char ip[48];            // "192.168.1.20"
+    char mac[24];           // "AA:BB:CC:DD:EE:FF", of the connection in use
+    char connection[64];    // "Wired (LAN)", "Wi-Fi (Home)", "Not connected"
+    char southbridge[48];   // "Belize B0 (0x20200)"
+    int  cpu_temp;          // degrees C
+    long uptime;            // seconds since the console started
+} sl_sysinfo;
+void sl_plat_sysinfo(sl_sysinfo *out);
+
 // Root of the console's files: "" on the PS4, a folder laid out like the
 // console's on the desktop.
 const char *sl_plat_root(void);

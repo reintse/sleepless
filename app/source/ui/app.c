@@ -2,6 +2,7 @@
 // routing to the open screen. See app.h.
 
 #include "app.h"
+#include "icons.h"
 #include "chrome.h"
 #include "font.h"
 #include "store.h"
@@ -20,8 +21,9 @@ const char *const sl_status_names[SL_STATUS_COUNT] = { "Playing", "Completed", "
 // Saved settings, by name, so new ones can be added without breaking old files.
 static const char *const k_toggle_keys[ST_TOGGLE_COUNT] = {
     "per_user", "goldhen_time", "hide_system_apps", "background_waves", "retroarch", "export_sessions", "game_icons",
+    "hide_homebrew_tools",
 };
-static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1 };
+static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1 };
 static const char *const k_select_keys[SS_SELECT_COUNT] = { "ignore_short", "start_tab", "clock", "week_start", "export_first" };
 static const int k_select_default[SS_SELECT_COUNT] = { 1, 0, 0, 0, 0 };
 static const int k_select_count[SS_SELECT_COUNT] = { 4, 4, 2, 2, 3 };
@@ -86,6 +88,7 @@ void sl_app_reload(sl_app *app)
     uint32_t user = app->profile < d->user_count ? d->users[app->profile].id : 0;
     apply_options(app);
     sl_data_reload();
+    sl_icons_forget();
     d = sl_data_get();
     app->lib.sel = sel[0] ? sl_data_find_game(d, sel) : -1;
     app->profile = d->user_count;
@@ -174,11 +177,13 @@ void sl_app_hints(sl_canvas *c, const sl_glyph *g, const char *const *labels, in
     }
 }
 
-void sl_draw_game_icon2(sl_canvas *c, const char *name, float x, float y, float size, float radius, int font_px)
+void sl_draw_game_icon2(sl_canvas *c, const sl_game *g, float x, float y, float size, float radius, int font_px)
 {
+    if (sl_draw_cover(c, g, x, y, size, radius))
+        return;
     char ini[8];
     unsigned bg, fg;
-    sl_game_icon_colors(name, ini, sizeof(ini), &bg, &fg);
+    sl_game_icon_colors(g->name, ini, sizeof(ini), &bg, &fg);
     sl_fill_rrect(c, x, y, size, size, radius, SL_HEX(bg));
     int lh = sl_line_height(SL_FONT_BOLD, font_px);
     sl_draw_text_ls(c, SL_FONT_BOLD, font_px, x + size * 0.5f, y + (size - lh) / 2, SL_ALIGN_CENTER,

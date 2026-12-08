@@ -18,6 +18,8 @@ void sl_store_load_edits(void);
 int  sl_store_session_deleted(const char *title, uint32_t user, long start);
 int  sl_store_game_hidden(const char *title);
 int  sl_store_game_status(const char *title);        // -1 when not set
+int  sl_store_game_kind(const char *title);          // sl_kind chosen by the user, -1 when not set
+int  sl_store_set_kind(const char *title, int kind);
 int  sl_store_hidden_count(void);
 int  sl_store_set_hidden(const char *title, int hidden);
 int  sl_store_unhide_all(void);

@@ -21,6 +21,11 @@
 
 typedef enum { W_INTERNAL, W_EXTERNAL, W_UNINSTALLED, W_RETROARCH, W_SYSTEM } sl_where;
 
+// What a title is for the filters. Stock system apps and homebrew tools can
+// each be hidden from the Library and exports; the user can move any title
+// between the three lists (Library, Game options, Type).
+typedef enum { K_GAME, K_TOOL, K_SYSTEM } sl_kind;
+
 typedef struct
 {
     char     id[32];        // title id (CUSA00900)
@@ -44,8 +49,11 @@ typedef struct
     long     gh_launches;   // GoldHEN's launch count, -1 when none
     long     ra_last;       // RetroArch games: last played, from its runtime log
     char     npcomm[16];    // trophy set id from the game's npbind.dat, or ""
+    int      trophy_sets;   // trophy sets of any user that belong to this game
     int      hidden;        // hidden from the Library by the user
     int      status;        // Backloggd status chosen by the user, -1 when not set
+    sl_kind  kind;          // game, homebrew tool or system app (default, or the user's choice)
+    sl_kind  kind_default;  // what sleepless guessed before the user's choice
 } sl_game;
 
 typedef struct
@@ -120,6 +128,10 @@ typedef struct
     sl_drive internal, external, usb;
     char     usb_path[300]; // "/mnt/usb0" when a USB drive is plugged in, else ""
     char     usb_fs[16];
+    // What the "External drive" card shows: PS4 extended storage when there
+    // is one, otherwise a plain USB drive (exFAT, FAT32 or NTFS).
+    sl_drive external_card;
+    char     external_name[48];  // "Extended storage", "USB drive (exFAT)", or ""
 
     long today;             // unix time of local midnight today
     int  retroarch_logs;    // RetroArch play logs found
@@ -136,6 +148,8 @@ void sl_data_set_root(const char *root);
 // totals include play GoldHEN counted before the tracker (whichever is more).
 // Takes effect on the next load.
 void sl_data_set_options(int min_secs, int use_goldhen);
+// Whether GoldHEN's older playtime is shown at all (Settings, Tracking).
+int sl_goldhen_shown(void);
 // Profile of the user who opened sleepless, else "All users".
 int  sl_data_initial_profile(void);
 
@@ -209,5 +223,9 @@ void sl_data_add_trophy_set(sl_data *d, const sl_trophy_set *t);
 int  sl_load_console(sl_data *d, const char *root);     // 1 when anything was found
 void sl_load_drives(sl_data *d, const char *root);
 void sl_load_demo(sl_data *d);
+// The user's choices from edits.txt for each title's kind (console only).
+void sl_console_apply_kinds(sl_data *d);
+// sleepless's guess: stock system app, homebrew tool or game.
+sl_kind sl_kind_guess(const sl_game *g);
 
 #endif

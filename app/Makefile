@@ -7,11 +7,11 @@
 #   sce_module/libc.prx, libSceFios2.prx  (startup libraries every OpenOrbis app needs)
 
 TITLE      := sleepless
-VERSION    := 00.16
+VERSION    := 00.17
 TITLE_ID   := SLPL00001
 CONTENT_ID := IV0000-SLPL00001_00-SLEEPLESS0000000
 
-LIBS       := -lc -lkernel -lSceUserService -lSceSystemService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2
+LIBS       := -lc -lkernel -lSceUserService -lSceSystemService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceNet -lSceNetCtl -lSceFreeType -lSDL2
 
 EXTRAFLAGS := -fcolor-diagnostics -Wall -D__PS4__
 

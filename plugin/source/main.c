@@ -72,7 +72,9 @@ static void notify(const char *text)
     req.useIconImageUri = 1;
     req.targetId = -1;
     snprintf(req.message, sizeof(req.message), "%s", text);
-    strcpy(req.iconUri, "cxml://psnotification/tex_icon_system");
+    // sleepless's own icon (the one on the home screen). ShellUI can read
+    // /user/appmeta, which holds it for every installed app.
+    strcpy(req.iconUri, "/user/appmeta/SLPL00001/icon0.png");
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 

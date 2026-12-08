@@ -4,6 +4,7 @@
 #include "data.h"
 #include "platform.h"
 
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -260,6 +261,47 @@ static void free_data(sl_data *d)
     memset(d, 0, sizeof(*d));
 }
 
+// Homebrew that is a utility rather than a game. Title ids of well-known
+// tools, then words their names use. The user can change any title's kind.
+static const char *const k_tool_ids[] = {
+    "APOL00004", "LAPY20006", "LAPY20009", "ITEM00001", "CHTM00777", "SSNE20000", "SLPL00001",
+};
+static const char *const k_tool_words[] = {
+    "tool", "manager", "installer", "xplorer", "explorer", "ftp", "payload", "store", "temperature",
+    "debug", "dumper", "backup", "updater", "cheat", "save", "patch", "pkg", "remote", "browser",
+    "launcher", "settings", "server", "loader", "enabler", "toolbox", "goldhen", "fan control",
+    "itemz", "sleepless",
+};
+
+static int has_word(const char *name, const char *word)
+{
+    size_t n = strlen(word);
+    for (const char *p = name; *p; p++)
+    {
+        size_t i = 0;
+        while (i < n && p[i] && tolower((unsigned char)p[i]) == word[i])
+            i++;
+        if (i == n)
+            return 1;
+    }
+    return 0;
+}
+
+sl_kind sl_kind_guess(const sl_game *g)
+{
+    if (g->sys || g->where == W_SYSTEM)
+        return K_SYSTEM;
+    if (!g->homebrew || g->where == W_RETROARCH)
+        return K_GAME;
+    for (size_t i = 0; i < sizeof(k_tool_ids) / sizeof(k_tool_ids[0]); i++)
+        if (strcmp(g->id, k_tool_ids[i]) == 0)
+            return K_TOOL;
+    for (size_t i = 0; i < sizeof(k_tool_words) / sizeof(k_tool_words[0]); i++)
+        if (has_word(g->name, k_tool_words[i]))
+            return K_TOOL;
+    return K_GAME;
+}
+
 static int cmp_session(const void *a, const void *b)
 {
     const sl_session *x = a, *y = b;
@@ -281,6 +323,14 @@ static void load(void)
         sl_load_console(&g_data, g_root);
     else
         sl_load_demo(&g_data);
+#endif
+    for (int i = 0; i < g_data.game_count; i++)
+        g_data.games[i].kind = g_data.games[i].kind_default = sl_kind_guess(&g_data.games[i]);
+#ifdef __PS4__
+    sl_console_apply_kinds(&g_data);
+#else
+    if (g_root)
+        sl_console_apply_kinds(&g_data);
 #endif
     if (g_data.session_count > 1)
         qsort(g_data.sessions, (size_t)g_data.session_count, sizeof(sl_session), cmp_session);
@@ -415,6 +465,11 @@ const sl_day *sl_days(int profile)
 
 // GoldHEN counts play per title for the whole console, so it is credited to
 // "All users", and to a user only when they are the console's only user.
+int sl_goldhen_shown(void)
+{
+    return g_use_goldhen;
+}
+
 static int goldhen_counts(const sl_data *d, int profile)
 {
     return g_use_goldhen && (profile >= d->user_count || d->user_count == 1);

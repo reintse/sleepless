@@ -205,7 +205,20 @@ static void draw_games(sl_app *a, sl_ui *ui, int nsets)
         }
         int tx = 149;
         if (a->set.t[ST_ICONS])
-            sl_draw_game_icon2(c, g->name, 91, y + 23, 44, SL_RADIUS_ICON, 16);
+        {
+            sl_game tmp;
+            const sl_game *gg = g->game >= 0 && g->game < d->game_count ? &d->games[g->game] : NULL;
+            if (!gg)
+            {
+                memset(&tmp, 0, sizeof(tmp));
+                snprintf(tmp.id, sizeof(tmp.id), "%s", g->npcomm);
+                snprintf(tmp.name, sizeof(tmp.name), "%s", g->name);
+                snprintf(tmp.npcomm, sizeof(tmp.npcomm), "%s", g->npcomm);
+                tmp.where = W_UNINSTALLED;
+                gg = &tmp;
+            }
+            sl_draw_game_icon2(c, gg, 91, y + 23, 44, SL_RADIUS_ICON, 16);
+        }
         else
             tx = 91;
         int pct = g->total ? (int)(100.0 * g->got / g->total + 0.5) : 0;

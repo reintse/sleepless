@@ -11,11 +11,15 @@
 #include "chrome.h"
 #include "font.h"
 #include "store.h"
+#include "platform.h"
+#include "icons.h"
+#include <stdlib.h>
 #include "theme.h"
 
 #define DOT "\xC2\xB7"
 
-enum { ID_CAT0 = 100, ID_ROW0 = 200 };
+enum { ID_CAT0 = 100, ID_ROW0 = 200, ID_LIST_CLOSE = 590, ID_LIST0 = 600 };
+#define LIST_VISIBLE 10
 
 typedef enum { R_TOGGLE, R_SELECT, R_ACTION, R_INFO } row_kind;
 
@@ -28,7 +32,7 @@ typedef struct
     int danger;
 } row;
 
-enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD };
+enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD, A_LIST_SYS, A_LIST_TOOLS };
 
 #define TOG(k, l, d) { R_TOGGLE, l, d, k, NULL, 0 }
 #define SEL(k, l, d) { R_SELECT, l, d, k, NULL, 0 }
@@ -65,7 +69,8 @@ static const struct { const char *name, *sub; } k_cats[7] = {
 };
 
 // Text for info rows, rebuilt on every draw.
-static char g_tracker[96], g_logs[64], g_since[96], g_read[128], g_hidden[48];
+static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[64];
+static char g_tracker[96], g_logs[64], g_since[96], g_read[128], g_hidden[48], g_sys_n[32], g_tool_n[32];
 
 static void fill_info(const sl_app *a)
 {
@@ -104,6 +109,206 @@ static void fill_info(const sl_app *a)
     for (int i = 0; i < d->game_count; i++)
         hidden += d->games[i].hidden;
     snprintf(g_hidden, sizeof(g_hidden), "Show %d", hidden);
+    if (a->set.cat == 6)
+    {
+        // Asked fresh only while About is shown: the network can change.
+        sl_sysinfo si;
+        sl_plat_sysinfo(&si);
+        snprintf(g_ip, sizeof(g_ip), "%s", si.ip[0] ? si.ip : "Not connected");
+        snprintf(g_mac, sizeof(g_mac), "%s", si.mac[0] ? si.mac : "Unknown");
+        snprintf(g_conn, sizeof(g_conn), "%s", si.connection[0] ? si.connection : "Unknown");
+        snprintf(g_sb, sizeof(g_sb), "%s", si.southbridge[0] ? si.southbridge : "Unknown");
+        if (si.cpu_temp > 0)
+            snprintf(g_temp, sizeof(g_temp), "%d \xC2\xB0" "C", si.cpu_temp);
+        else
+            snprintf(g_temp, sizeof(g_temp), "Unknown");
+        if (si.uptime >= 0)
+        {
+            long h = si.uptime / 3600, m = si.uptime / 60 % 60;
+            if (h >= 24)
+                snprintf(g_up, sizeof(g_up), "%ld d %ld h %ld min", h / 24, h % 24, m);
+            else
+                snprintf(g_up, sizeof(g_up), "%ld h %ld min", h, m);
+        }
+        else
+            snprintf(g_up, sizeof(g_up), "Unknown");
+        snprintf(g_gh, sizeof(g_gh), "GoldHEN " DOT " %d games with play stats", d->goldhen_titles);
+    }
+    int nsys = 0, ntool = 0;
+    for (int i = 0; i < d->game_count; i++)
+    {
+        nsys += d->games[i].kind == K_SYSTEM;
+        ntool += d->games[i].kind == K_TOOL;
+    }
+    snprintf(g_sys_n, sizeof(g_sys_n), "Edit (%d)", nsys);
+    snprintf(g_tool_n, sizeof(g_tool_n), "Edit (%d)", ntool);
+}
+
+// ---------------------------------------------------------------------------
+// Editing the system apps and homebrew tools lists
+
+static int g_cand[SL_MAX_GAMES], g_cand_n, g_cand_list;
+
+static int cand_group(const sl_game *g, int list)
+{
+    if (list == 1)
+        return g->kind_default == K_SYSTEM ? 0 : 1;
+    return g->homebrew ? 0 : 1;
+}
+
+static int cmp_cand(const void *x, const void *y)
+{
+    const sl_data *d = sl_data_get();
+    const sl_game *a = &d->games[*(const int *)x], *b = &d->games[*(const int *)y];
+    int ga = cand_group(a, g_cand_list), gb = cand_group(b, g_cand_list);
+    if (ga != gb)
+        return ga - gb;
+    int c = strcmp(a->name, b->name);
+    return c ? c : strcmp(a->id, b->id);
+}
+
+// Installed titles that can go in the list, in a fixed order: likely ones
+// first (stock apps, or homebrew), then the rest by name.
+static int build_cands(int list)
+{
+    const sl_data *d = sl_data_get();
+    g_cand_n = 0;
+    g_cand_list = list;
+    for (int i = 0; i < d->game_count; i++)
+    {
+        const sl_game *g = &d->games[i];
+        if (g->where == W_UNINSTALLED || g->where == W_RETROARCH || g->hidden)
+            continue;
+        if (g->kind == (list == 1 ? K_TOOL : K_SYSTEM))
+            continue;   // in the other list
+        g_cand[g_cand_n++] = i;
+    }
+    qsort(g_cand, (size_t)g_cand_n, sizeof(int), cmp_cand);
+    return g_cand_n;
+}
+
+static void draw_list_panel(sl_app *a, sl_ui *ui)
+{
+    sl_canvas *c = ui->c;
+    const sl_data *d = sl_data_get();
+    int list = a->set.list;
+    sl_kind in_kind = list == 1 ? K_SYSTEM : K_TOOL;
+    int n = build_cands(list);
+    if (a->set.list_scroll > n - LIST_VISIBLE)
+        a->set.list_scroll = n > LIST_VISIBLE ? n - LIST_VISIBLE : 0;
+    if (a->set.list_scroll < 0)
+        a->set.list_scroll = 0;
+
+    sl_draw_dim(c, SL_RGBA(3, 8, 20, 140));
+    sl_glow_rrect(c, 1260, -100, 800, 1280, 0, 80, SL_RGBA(0, 0, 0, 115));
+    sl_fill_rect(c, 1260, 0, 660, 1080, SL_RGB(11, 23, 48));
+    sl_ui_reset_hits(ui);
+    sl_draw_text(c, SL_FONT_REGULAR, 16, 1300, 48, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "Filters");
+    sl_draw_text(c, SL_FONT_LIGHT, 32, 1300, 78, SL_ALIGN_LEFT, SL_C_TEXT, list == 1 ? "System apps" : "Homebrew tools");
+    sl_draw_text_wrap(c, SL_FONT_REGULAR, 15, 1300, 130, 580, 21, SL_C_TEXT_MUTED,
+                      list == 1 ? "Ticked apps are hidden by \"Hide system apps\" and left out of exports. "
+                                  "Press Cross to add or remove one."
+                                : "Ticked apps are hidden by \"Hide tools\" and left out of exports. Add new tools "
+                                  "here after you install them. Press Cross to add or remove one.");
+    for (int i = a->set.list_scroll, row = 0; i < n && row < LIST_VISIBLE; i++, row++)
+    {
+        const sl_game *g = &d->games[g_cand[i]];
+        float y = 196 + row * 78;
+        int id = ID_LIST0 + row, on = g->kind == in_kind;
+        if (sl_ui_is_focus(ui, id))
+        {
+            sl_fill_rrect(c, 1290, y, 600, 70, 16, SL_C_RAISED);
+            sl_draw_focus(c, 1290, y, 600, 70, 16, 2);
+        }
+        if (on)
+        {
+            sl_fill_rrect(c, 1306, y + 21, 28, 28, 9, SL_C_FOCUS);
+            sl_draw_icon(c, "M5 12l5 5 9-10", 1312, y + 27, 16, 24, 3, SL_C_TEXT_ON_LIGHT);
+        }
+        else
+            sl_stroke_rrect(c, 1306, y + 21, 28, 28, 9, 2, SL_C_R1_BORDER);
+        int tx = 1348;
+        if (a->set.t[ST_ICONS])
+        {
+            sl_draw_game_icon2(c, g, 1348, y + 13, 44, SL_RADIUS_ICON, 16);
+            tx = 1404;
+        }
+        sl_draw_text_fit(c, SL_FONT_SEMIBOLD, 18, tx, y + 12, 1870 - tx, SL_C_TEXT, g->name);
+        char sub[96];
+        snprintf(sub, sizeof(sub), "%s%s", g->id,
+                 g->kind != g->kind_default ? " " DOT " changed by you" : "");
+        sl_draw_text_fit(c, SL_FONT_REGULAR, 14, tx, y + 40, 1870 - tx, SL_C_TEXT_MUTED, sub);
+        sl_ui_add(ui, id, 1290, y, 600, 70);
+    }
+    if (!n)
+        sl_draw_text(c, SL_FONT_REGULAR, 17, 1300, 200, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "No installed apps to show.");
+    if (n > LIST_VISIBLE)
+    {
+        char t[48];
+        snprintf(t, sizeof(t), "%d to %d of %d", a->set.list_scroll + 1,
+                 a->set.list_scroll + LIST_VISIBLE < n ? a->set.list_scroll + LIST_VISIBLE : n, n);
+        sl_draw_text(c, SL_FONT_REGULAR, 15, 1890, 1000, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, t);
+    }
+    sl_w_chip(ui, ID_LIST_CLOSE, 1290, 992, 105, 40, SL_GLYPH_CIRCLE, "Close", 16);
+}
+
+static int list_input(sl_app *a, sl_ui *ui, sl_input in)
+{
+    const sl_data *d = sl_data_get();
+    int n = build_cands(a->set.list), f = ui->focus;
+    if (in == SL_IN_CIRCLE || in == SL_IN_TRIANGLE || (in == SL_IN_CROSS && f == ID_LIST_CLOSE))
+    {
+        a->set.list = 0;
+        ui->focus = a->set.list_return;
+        return 1;
+    }
+    if (f >= ID_LIST0 && f < ID_LIST0 + LIST_VISIBLE)
+    {
+        int i = a->set.list_scroll + f - ID_LIST0;
+        if (in == SL_IN_DOWN)
+        {
+            if (i + 1 >= n)
+                ui->focus = ID_LIST_CLOSE;
+            else if (f - ID_LIST0 + 1 >= LIST_VISIBLE)
+                a->set.list_scroll++;
+            else
+                ui->focus = f + 1;
+            return 1;
+        }
+        if (in == SL_IN_UP)
+        {
+            if (f > ID_LIST0)
+                ui->focus = f - 1;
+            else if (a->set.list_scroll > 0)
+                a->set.list_scroll--;
+            return 1;
+        }
+        if (in == SL_IN_CROSS && i >= 0 && i < n)
+        {
+            sl_game *g = (sl_game *)&d->games[g_cand[i]];
+            sl_kind in_kind = a->set.list == 1 ? K_SYSTEM : K_TOOL;
+            // Out of the list it goes back to what sleepless guessed, or to
+            // the games when the guess was this list.
+            sl_kind next = g->kind != in_kind ? in_kind : g->kind_default != in_kind ? g->kind_default : K_GAME;
+            if (sl_store_set_kind(g->id, (int)next) == 0)
+                g->kind = next;
+            else
+                snprintf(a->set.note, sizeof(a->set.note), "Could not save the change to %s.", sl_store_dir());
+            return 1;
+        }
+        return 1;
+    }
+    if (f == ID_LIST_CLOSE)
+    {
+        if (in == SL_IN_UP && n)
+        {
+            int last = n - 1 - a->set.list_scroll;
+            ui->focus = ID_LIST0 + (last < LIST_VISIBLE ? last : LIST_VISIBLE - 1);
+        }
+        return 1;
+    }
+    ui->focus = n ? ID_LIST0 : ID_LIST_CLOSE;
+    return 1;
 }
 
 static int rows_of(const sl_app *a, int cat, row *r)
@@ -113,8 +318,11 @@ static int rows_of(const sl_app *a, int cat, row *r)
     static const row tracking[] = {
         TOG(ST_PER_USER, "Track each user separately", "Keep playtime apart for every PS4 user"),
         SEL(SS_MIN_LEN, "Ignore short sessions", "Leave out launches shorter than this"),
-        TOG(ST_GOLDHEN, "Count GoldHEN's earlier playtime", "Use GoldHEN's play count when it is higher (all users, or the only user)"),
-        TOG(ST_HIDE_SYS, "Hide system apps", "Leave apps like Media Player out of the Library"),
+        TOG(ST_GOLDHEN, "Show GoldHEN's older playtime", "Off: only time the sleepless tracker recorded is shown anywhere"),
+        TOG(ST_HIDE_SYS, "Hide system apps", "Leave stock apps like Media Player out of the Library"),
+        ACT(A_LIST_SYS, "System apps list", "Choose which apps count as stock system apps", g_sys_n, 0),
+        TOG(ST_HIDE_TOOLS, "Hide homebrew tools", "Leave tools like Apollo or PS4-Xplorer out of the Library"),
+        ACT(A_LIST_TOOLS, "Homebrew tools list", "Add tools here as you install them", g_tool_n, 0),
     };
     const row display[] = {
         INF("Console name", "Taken from the PS4 system settings", d->console_name),
@@ -122,7 +330,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
         SEL(SS_CLOCK, "Time format", "Used for times and dates"),
         SEL(SS_WEEK, "Weeks start on", "For the play calendar"),
         TOG(ST_MOTION, "Background waves", "Turn off for a plainer, darker screen"),
-        TOG(ST_ICONS, "Game icons", "Show game initials next to games in lists"),
+        TOG(ST_ICONS, "Game icons", "Show each game's cover (or its initials) next to it in lists"),
     };
     const row retro[] = {
         TOG(ST_RETRO, "Include RetroArch games", "Read playtime from RetroArch's runtime logs"),
@@ -147,23 +355,28 @@ static int rows_of(const sl_app *a, int cat, row *r)
         ACT(A_DELETE_ALL, "Delete all history", "Remove all tracked playtime for every user", "Delete all", 1),
     };
     const row about[] = {
-        INF("Name", NULL, d->console_name),
+        INF("Console name", NULL, d->console_name),
         INF("System software", NULL, d->firmware[0] ? d->firmware : "Unknown"),
-        INF("Homebrew enabler", NULL, "GoldHEN"),
-        INF("sleepless", NULL, g_since),
-        INF("Read from this console", NULL, g_read),
+        INF("Southbridge", NULL, g_sb),
+        INF("IP address", NULL, g_ip),
+        INF("MAC address (connection in use)", NULL, g_mac),
+        INF("Connection", NULL, g_conn),
+        INF("CPU temperature", NULL, g_temp),
+        INF("Time since the console started", NULL, g_up),
+        INF("Homebrew enabler", NULL, g_gh),
+        INF("sleepless", g_read, g_since),
     };
     const row *src;
     int n;
     switch (cat)
     {
-    case 0: src = tracking; n = 4; break;
+    case 0: src = tracking; n = 7; break;
     case 1: src = display; n = 6; break;
     case 2: src = retro; n = 3; break;
     case 3: src = exp; n = 3; break;
     case 4: src = tracker; n = 3; break;
     case 5: src = data; n = 5; break;
-    default: src = about; n = 5; break;
+    default: src = about; n = 10; break;
     }
     memcpy(r, src, sizeof(row) * (size_t)n);
     // An action without anything to do is shown as information.
@@ -299,7 +512,10 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
 
     static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE };
     static const char *const labels[] = { "Change", "Back" };
-    sl_app_hints(c, g, labels, 2);
+    static const char *const list_labels[] = { "Add or remove", "Close" };
+    sl_app_hints(c, g, a->set.list ? list_labels : labels, 2);
+    if (a->set.list)
+        draw_list_panel(a, ui);
 }
 
 static int first_control(const sl_app *a)
@@ -353,6 +569,13 @@ static void run_action(sl_app *a, sl_ui *ui, const row *w)
         }
         else
             snprintf(a->set.note, sizeof(a->set.note), "Could not save the change to %s.", sl_store_dir());
+        break;
+    case A_LIST_SYS:
+    case A_LIST_TOOLS:
+        a->set.list = w->key == A_LIST_SYS ? 1 : 2;
+        a->set.list_scroll = 0;
+        a->set.list_return = ui->focus;
+        ui->focus = build_cands(a->set.list) ? ID_LIST0 : ID_LIST_CLOSE;
         break;
     case A_DELETE_ONE:
         // Done from the game itself, where the right one is easy to pick.
@@ -408,6 +631,8 @@ void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action)
 
 int sl_settings_input(sl_app *a, sl_ui *ui, sl_input in)
 {
+    if (a->set.list)
+        return list_input(a, ui, in);
     int f = ui->focus;
     row r[10];
     int n = rows_of(a, a->set.cat, r);

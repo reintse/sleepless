@@ -43,7 +43,7 @@ static int include_game(const sl_app *a, int i, const sl_ms *all)
         return 0;
     if (g->where == W_RETROARCH && !a->exp.opt[1])
         return 0;
-    if ((g->sys || (g->homebrew && g->where != W_RETROARCH)) && !a->exp.opt[2])
+    if (g->kind != K_GAME && !a->exp.opt[2])
         return 0;
     return all[i].m > 0 || g->status >= 0;
 }
@@ -601,8 +601,16 @@ void sl_export_draw(sl_app *a, sl_ui *ui)
     for (int i = 0; i < 4; i++)
         draw_target(a, ui, i);
     sl_draw_text_wrap(c, SL_FONT_REGULAR, 15, 606, 666, 654, 21, SL_C_TEXT_MUTED,
-                      "Playtime is what the tracker recorded. For all users it also counts GoldHEN's earlier "
-                      "play count when that is higher (see Settings, Tracking).");
+                      sl_goldhen_shown()
+                          ? "Playtime is what the tracker recorded. For all users it also counts GoldHEN's earlier "
+                            "play count when that is higher (see Settings, Tracking)."
+                          : "Playtime is only what the tracker recorded. GoldHEN's older playtime is turned off in "
+                            "Settings, Tracking.");
+    sl_fill_rrect(c, 606, 740, 654, 96, 16, SL_C_RAISED);
+    sl_draw_text(c, SL_FONT_SEMIBOLD, 16, 624, 754, SL_ALIGN_LEFT, SL_C_TEXT, "Importing may need another tool");
+    sl_draw_text_wrap(c, SL_FONT_REGULAR, 15, 624, 780, 618, 21, SL_C_TEXT_SOFT,
+                      "Backloggd, HowLongToBeat and Playnite may not take these files directly. Bringing them in "
+                      "can need a third-party importer tool, script or Playnite extension.");
 
     // Files
     sl_draw_panel(c, 1307, 213, 557, 797);

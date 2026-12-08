@@ -33,7 +33,7 @@ typedef struct
 } sl_menu;
 
 // Settings with on/off switches.
-enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_TOGGLE_COUNT };
+enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_TOGGLE_COUNT };
 // Settings with a list of choices.
 enum { SS_MIN_LEN, SS_START, SS_CLOCK, SS_WEEK, SS_TARGET, SS_SELECT_COUNT };
 
@@ -76,6 +76,7 @@ typedef struct
         int filter;         // 0 all, 1 internal, 2 external, 3 uninstalled, 4 RetroArch
         int sort;           // 0 playtime, 1 name, 2 size
         int hi;             // highlighted calendar day
+        int cal_on;         // calendar chosen with Cross: the d-pad picks a day
         int range;          // 7, 14, 30, 90 or 365
         int pop;            // "Details" popup
         int opt;            // "Game options" panel: 1 actions, 2 the game's sessions (Fix playtime)
@@ -115,6 +116,9 @@ typedef struct
         int scroll;         // rows scrolled up when they don't fit
         int t[ST_TOGGLE_COUNT];
         int s[SS_SELECT_COUNT];
+        int list;           // list being edited: 0 none, 1 system apps, 2 homebrew tools
+        int list_scroll;
+        int list_return;    // focus to go back to
     } set;
 } sl_app;
 
@@ -136,7 +140,8 @@ void sl_app_clock(const sl_app *app, long t, char *out, int n);
 void sl_menu_open(sl_app *app, sl_ui *ui, int owner, const char *const *opts, int count, int selected);
 void sl_app_hints(sl_canvas *c, const sl_glyph *g, const char *const *labels, int n);
 void sl_app_page_title(sl_canvas *c, const char *title, const char *subtitle);
-void sl_draw_game_icon2(sl_canvas *c, const char *name, float x, float y, float size, float radius, int font_px);
+// The game's cover, or its initials on a colour when it has none.
+void sl_draw_game_icon2(sl_canvas *c, const sl_game *g, float x, float y, float size, float radius, int font_px);
 
 // Screens: draw, handle input (return 1 if handled), apply a dropdown choice.
 void sl_library_draw(sl_app *a, sl_ui *ui);
