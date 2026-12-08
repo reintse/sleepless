@@ -7,7 +7,7 @@
 #   sce_module/libc.prx, libSceFios2.prx  (startup libraries every OpenOrbis app needs)
 
 TITLE      := sleepless
-VERSION    := 00.17
+VERSION    := 00.18
 TITLE_ID   := SLPL00001
 CONTENT_ID := IV0000-SLPL00001_00-SLEEPLESS0000000
 
@@ -80,7 +80,10 @@ $(INTDIR)/third_party/sqlite3.o: $(PROJDIR)/third_party/sqlite3.c
 	$(CC) $(CFLAGS) $(SQLITE_FLAGS) -o $@ $<
 
 $(INTDIR)/%.o: $(PROJDIR)/%.c
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) -MMD -MP -o $@ $<
+
+# Rebuild a file when a header it includes changes.
+-include $(OBJS:.o=.d)
 
 clean:
 	rm -f $(CONTENT_ID).pkg pkg.gp4 sce_sys/param.sfo eboot.bin

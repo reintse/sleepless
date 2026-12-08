@@ -318,6 +318,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
     static const row tracking[] = {
         TOG(ST_PER_USER, "Track each user separately", "Keep playtime apart for every PS4 user"),
         SEL(SS_MIN_LEN, "Ignore short sessions", "Leave out launches shorter than this"),
+        TOG(ST_NOTIFY, "Notify when tracking starts", "Shows \"sleepless is tracking\" when a game opens"),
         TOG(ST_GOLDHEN, "Show GoldHEN's older playtime", "Off: only time the sleepless tracker recorded is shown anywhere"),
         TOG(ST_HIDE_SYS, "Hide system apps", "Leave stock apps like Media Player out of the Library"),
         ACT(A_LIST_SYS, "System apps list", "Choose which apps count as stock system apps", g_sys_n, 0),
@@ -334,7 +335,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
     };
     const row retro[] = {
         TOG(ST_RETRO, "Include RetroArch games", "Read playtime from RetroArch's runtime logs"),
-        INF("Runtime logs", "Turn on \"Save runtime log\" in RetroArch's settings to record play", g_logs),
+        INF("Runtime logs", "In RetroArch: Settings, Saving, \"Save Runtime Log (Per Core)\"", g_logs),
         ACT(A_SCAN, "Scan now", "Read RetroArch's logs and everything else again", "Scan", 0),
     };
     static const row exp[] = {
@@ -344,7 +345,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
     };
     const row tracker[] = {
         INF("Status", "Records when games start and stop", g_tracker),
-        INF("How it starts", "GoldHEN's plugin loader does not run on this console", "Open sleepless once after each restart"),
+        INF("How it starts", "It runs until the console restarts or turns off", "Open sleepless once after each restart"),
         ACT(A_RELOAD, "Read the console again", "Picks up games played since sleepless was opened", "Refresh", 0),
     };
     const row data[] = {
@@ -352,6 +353,7 @@ static int rows_of(const sl_app *a, int cat, row *r)
         ACT(A_RESTORE, "Restore from USB", "Brings back the newest backup or full export", "Restore", 0),
         ACT(A_UNHIDE, "Hidden games", "Games you hid from the Library", g_hidden, 0),
         ACT(A_DELETE_ONE, "Delete one game's history", "Pick the game in the Library, then Triangle", "Choose game", 1),
+        TOG(ST_DIAG, "Save diagnostics on start", "Copies a report to a USB drive each time sleepless opens"),
         ACT(A_DELETE_ALL, "Delete all history", "Remove all tracked playtime for every user", "Delete all", 1),
     };
     const row about[] = {
@@ -370,12 +372,12 @@ static int rows_of(const sl_app *a, int cat, row *r)
     int n;
     switch (cat)
     {
-    case 0: src = tracking; n = 7; break;
+    case 0: src = tracking; n = 8; break;
     case 1: src = display; n = 6; break;
     case 2: src = retro; n = 3; break;
     case 3: src = exp; n = 3; break;
     case 4: src = tracker; n = 3; break;
-    case 5: src = data; n = 5; break;
+    case 5: src = data; n = 6; break;
     default: src = about; n = 10; break;
     }
     memcpy(r, src, sizeof(row) * (size_t)n);

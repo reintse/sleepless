@@ -327,9 +327,10 @@ static void draw_list(sl_app *a, sl_ui *ui, int nsets)
         if (focus)
             sl_draw_focus(c, 874, y, 963, 64, 16, 3);
         sl_draw_icon(c, TROPHY, 890, y + 17, 30, 24, 1.8f, sl_fade(got ? k_grade_color[t->grade] : SL_HEX(0x4a5a7a), op));
-        int secret = t->hidden && !got;
+        int secret = t->hidden && !got && !t->revealed;
         char desc[256], when[48];
-        snprintf(desc, sizeof(desc), "%s " DOT " %s", k_grade_name[t->grade], secret ? "Keep playing to reveal it" : t->desc);
+        snprintf(desc, sizeof(desc), "%s " DOT " %s", k_grade_name[t->grade],
+                 secret ? "Press Cross to reveal it" : t->desc);
         if (t->when > 1)
             sl_date_time_label(t->when, a->set.s[SS_CLOCK] == 1, when, sizeof(when));
         else
@@ -443,9 +444,19 @@ void sl_trophies_draw(sl_app *a, sl_ui *ui)
 
     static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE };
     static const char *const game_labels[] = { "Show its trophies", "Back" };
-    static const char *const list_labels[] = { "", "Back to games" };
+    static const char *const list_labels[] = { "Reveal or hide", "Back to games" };
     if (in_list(ui->focus))
-        sl_app_hints(c, g + 1, list_labels + 1, 1);
+    {
+        // "Reveal" only means something on a hidden trophy that is still locked.
+        static int idx[MAX_TRO];
+        const sl_trophy_set *gs = sel_set(a, nsets);
+        int n = build_trophies(a, gs, idx), k = ui->focus - ID_TRO0;
+        int secret = gs && k >= 0 && k < n && gs->list[idx[k]].hidden && !gs->list[idx[k]].when;
+        if (secret)
+            sl_app_hints(c, g, list_labels, 2);
+        else
+            sl_app_hints(c, g + 1, list_labels + 1, 1);
+    }
     else
         sl_app_hints(c, g, game_labels, 2);
 
@@ -539,7 +550,16 @@ int sl_trophies_input(sl_app *a, sl_ui *ui, sl_input in)
                 ui->focus = ID_SHOW;
             return 1;
         }
-        return in == SL_IN_RIGHT || in == SL_IN_CROSS;
+        if (in == SL_IN_CROSS && k >= 0 && k < n)
+        {
+            // Hidden trophies: Cross shows (or hides again) the name and description.
+            const sl_trophy_set *g = sel_set(a, nsets);
+            sl_trophy *t = g ? (sl_trophy *)&g->list[idx[k]] : NULL;
+            if (t && t->hidden && !t->when)
+                t->revealed = !t->revealed;
+            return 1;
+        }
+        return in == SL_IN_RIGHT;
     }
 
     // Games: moving selects, as in the Library.

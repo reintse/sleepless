@@ -46,6 +46,22 @@ static unsigned mix(unsigned h)
     return h;
 }
 
+// Made-up trophy names for the example data.
+static const char *const k_tro_names[] = {
+    "First Steps", "Night Owl", "Explorer", "Sharp Eye", "Collector", "Unbroken", "Daredevil", "Old Friend",
+    "Cartographer", "Quick Hands", "Patience", "The Long Road", "Night Shift", "Treasure Hunter", "No Rest",
+    "Hidden Path", "Survivor", "Completionist", "Lucky Break", "Steady Aim", "Pathfinder", "Second Wind",
+    "Archivist", "Last Light",
+};
+static const char *const k_tro_descs[] = {
+    "Finish the first chapter", "Play past midnight", "Discover every region", "Find a secret area",
+    "Collect 50 items", "Win without taking damage", "Beat a boss on hard", "Return to the first town",
+    "Open the whole map", "Finish a race under the target time", "Wait for the perfect moment", "Travel 100 km",
+    "Finish a job at night", "Open every chest", "Play three days in a row", "Take the hidden road",
+    "Survive the final wave", "Finish every side quest", "Win a game of chance", "Hit 20 targets in a row",
+    "Find your way without the map", "Get back up after a fall", "Read every note", "Finish the story",
+};
+
 static void add_set(sl_data *d, int user, int game, const char *np, int total, const int *grades, int got,
                     long newest)
 {
@@ -65,8 +81,9 @@ static void add_set(sl_data *d, int user, int game, const char *np, int total, c
         sl_trophy *tr = &t.list[i];
         tr->grade = i == 0 ? SL_GRADE_PLATINUM : grades[i % 6];
         tr->hidden = i % 7 == 6;
-        snprintf(tr->name, sizeof(tr->name), i == 0 ? "Every trophy" : "Trophy %d", i);
-        snprintf(tr->desc, sizeof(tr->desc), i == 0 ? "Unlock every other trophy" : "Example trophy %d", i);
+        int k = (i - 1 + game * 5) % (int)(sizeof(k_tro_names) / sizeof(k_tro_names[0]));
+        snprintf(tr->name, sizeof(tr->name), "%s", i == 0 ? "Every Trophy" : k_tro_names[k]);
+        snprintf(tr->desc, sizeof(tr->desc), "%s", i == 0 ? "Unlock every other trophy" : k_tro_descs[k]);
         t.total_grade[tr->grade]++;
         if (i > 0 && i <= got)
         {
@@ -92,6 +109,14 @@ void sl_load_demo(sl_data *d)
     snprintf(d->users[1].name, sizeof(d->users[1].name), "Guest-2");
     d->initial_user = d->users[0].id;
     d->tracker_seen = d->today + 23 * 3600L;
+    d->internal.known = 1;
+    d->internal.total = 862e9;
+    d->internal.free = 214e9;
+    d->external.known = 1;
+    d->external.total = 1.8e12;
+    d->external.free = 1.41e12;
+    d->external_card = d->external;
+    snprintf(d->external_name, sizeof(d->external_name), "Extended storage");
 
     for (int i = 0; i < NG; i++)
     {

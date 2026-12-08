@@ -307,6 +307,22 @@ void sl_plat_firmware(char *out, int n)
 
 int sl_plat_drive_space(const char *path, double *total, double *free_bytes, char *fs_type, int fs_n)
 {
+    // preview.txt can set a drive: "drive|/mnt/usb0|total bytes|free bytes|fs"
+    size_t rl = strlen(g_root);
+    const char *rel = strncmp(path, g_root, rl) == 0 ? path + rl : path;
+    char v[128];
+    if (preview_value("drive", rel, v, sizeof(v)))
+    {
+        char fs[16] = "";
+        double t = 0, f = 0;
+        if (sscanf(v, "%lf|%lf|%15s", &t, &f, fs) < 2)
+            return -1;
+        *total = t;
+        *free_bytes = f;
+        if (fs_type && fs_n > 0)
+            snprintf(fs_type, (size_t)fs_n, "%s", fs);
+        return 0;
+    }
     struct statvfs s;
     if (statvfs(path, &s) != 0 || s.f_blocks == 0)
         return -1;

@@ -33,7 +33,7 @@ typedef struct
 } sl_menu;
 
 // Settings with on/off switches.
-enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_TOGGLE_COUNT };
+enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_NOTIFY, ST_DIAG, ST_TOGGLE_COUNT };
 // Settings with a list of choices.
 enum { SS_MIN_LEN, SS_START, SS_CLOCK, SS_WEEK, SS_TARGET, SS_SELECT_COUNT };
 

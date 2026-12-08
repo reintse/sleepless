@@ -263,9 +263,16 @@ static void game_started(const char *title)
         append_file(SL_LOG, line);
         trace("watcher: %s started, user %08x", title, (uint32_t)g_games[i].user);
 #if SL_TEST_NOTIFY
-        char msg[96];
-        snprintf(msg, sizeof(msg), "sleepless is tracking %s", title);
-        notify(msg);
+        // Settings, Tracking can turn this off: it leaves the file no_notify.
+        int quiet = sceKernelOpen(SL_DIR "/no_notify", SL_O_RDONLY, 0);
+        if (quiet >= 0)
+            sceKernelClose(quiet);
+        else
+        {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "sleepless is tracking %s", title);
+            notify(msg);
+        }
 #endif
         return;
     }

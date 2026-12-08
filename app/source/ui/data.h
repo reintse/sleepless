@@ -75,6 +75,7 @@ typedef struct
     char name[96];
     char desc[192];
     long when;              // unix time unlocked, 0 when locked
+    int  revealed;          // a hidden trophy the user chose to read (Cross)
 } sl_trophy;
 
 typedef struct

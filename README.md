@@ -1,113 +1,114 @@
-# sleepless
-a janky wip PS4 playtime tracker 
+<p align="center">
+  <img src="docs/images/library.png" alt="The sleepless Library tab" width="860">
+</p>
+
+<h1 align="center">sleepless</h1>
+
+<p align="center">
+  <b>A playtime tracker and game library for jailbroken PS4 consoles running GoldHEN.</b><br>
+  See how long you have played every game, keep that history after a game is uninstalled,<br>
+  browse your trophies and storage, and export everything to Backloggd, HowLongToBeat or Playnite.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest">Download</a> ·
+  <a href="docs/USER_GUIDE.md">User guide</a> ·
+  <a href="docs/FEATURES.md">All features</a> ·
+  <a href="docs/TROUBLESHOOTING.md">Troubleshooting</a> ·
+  <a href="docs/BUILDING.md">Building</a>
+</p>
+
+---
+
+## What it does
+
+- **Tracks every game you play.** A small tracker runs in the background and writes down when each
+  game starts and stops, for each PS4 user. It also works for PS1, PS2 and PSP classics and homebrew.
+- **Keeps your history.** Uninstall a game and its playtime, trophies and cover stay in sleepless.
+- **Uses what your console already knows.** It reads GoldHEN's own play counts (so time played before
+  you installed sleepless still counts), the installed games list, your trophy database, saves,
+  RetroArch's runtime logs and your drives. Nothing is sent anywhere.
+- **Looks good on a TV.** Six tabs, made for the controller:
+
+| | |
+|---|---|
+| ![Library](docs/images/library.png) **Library**: every game with playtime, a year-long play calendar and per-game details | ![Activity](docs/images/activity.png) **Activity**: sessions, milestones, streaks, trophies and installs as a timeline |
+| ![Trophies](docs/images/trophies.png) **Trophies**: progress per game and every trophy, with hidden ones revealed on request | ![Storage](docs/images/storage.png) **Storage**: what is using your internal and external drives |
+| ![Export](docs/images/export.png) **Export**: save your history to a USB drive for Backloggd, HowLongToBeat or Playnite, or as a full backup | ![Settings](docs/images/settings.png) **Settings**: what counts as play, filters for system apps and homebrew tools, backups and console info |
+
+See [docs/FEATURES.md](docs/FEATURES.md) for the full list.
+
+## Requirements
+
+- A PS4 with **GoldHEN** running (tested on firmware 13.02 with GoldHEN v2.4b18.14).
+- A way to install `.pkg` files, such as GoldHEN's Package Installer.
+- Optional: a USB drive (exFAT or FAT32) for exports, backups and diagnostics.
+
+## Install
+
+1. Download `sleepless-<version>.pkg` from the [latest release](../../releases/latest).
+2. Copy it to a USB drive, or send it with your usual package installer, and install it on the PS4.
+3. Open **sleepless** from the home screen.
+
+That's it. You will see *"sleepless is tracking your games until the next restart"* and the
+Library opens.
+
+> **Open sleepless once after every restart.** The PS4 forgets the tracker when it restarts or turns
+> off completely (rest mode keeps it running). Open sleepless after GoldHEN is running and tracking
+> starts again. If you forget, the time is not lost entirely: GoldHEN's own play count still covers it.
+
+Known limits are listed in the [troubleshooting guide](docs/TROUBLESHOOTING.md#known-limits). The
+main one: a game left suspended in rest mode keeps counting until it is closed.
 
 
-
-# sleepless
-
-A playtime and library tracker for jailbroken PS4 consoles running GoldHEN.
-sleepless records every game you launch, including PS1, PS2 and PSP classics and RetroArch,
-and keeps that history even after a game is uninstalled.
-
-Status: **test build 0.01**. This build has no screens yet. It proves that tracking works on a
-real console and collects the information needed to build the real app.
-
-## What the current test build does
-
-GoldHEN's plugin loader does not run on every setup (it never ran on firmware 13.02 with
-GoldHEN v2.4b18.14), so since test 0.05 sleepless does not rely on it.
-
-When you open the sleepless app it:
-
-1. **Cleans up after earlier test builds.** Removes the tracker line it once added to
-   `/data/GoldHEN/plugins.ini` and the tracker copies in `/data/GoldHEN/plugins/` and `/data/self/`.
-   GoldHEN's plugin loader never ran on 13.02 with v2.4b18.14, so sleepless no longer uses it.
-   If the console restarted while a game was running, it also closes that session in the log
-   at its last heartbeat.
-2. **Arms the tracker.** The PS4 only loads code into the home screen from trusted places that stay
-   mounted, so sleepless copies the tracker to `/system/sleepless/` (like Itemzflow keeps its daemon
-   in `/system/vsh/app/ITEM00002`) and sets the system partition back to read-only. It then asks
-   GoldHEN to load the tracker into the PS4 home screen process (`SceShellCore`). From there it
-   checks every 10 seconds which games are running and logs them. This lasts until the next
-   restart, so open sleepless once after each boot (after WebKitty and GoldHEN). Opening it again
-   while armed does nothing.
-3. **Saves diagnostics to a USB drive**, if one is plugged in, in a `sleepless-diagnostics` folder:
-   folder listings, the system's app databases, trophy databases, RetroArch play logs, GoldHEN's
-   plugin config and the tracker's log. Nothing is sent anywhere.
-4. **Reports with notifications** and a `report.txt`. Then it stays open; close it with the PS button.
-
-In test builds the tracker shows a "sleepless is tracking CUSAxxxxx" notification when a game
-starts. It writes:
-
-- `/data/sleepless/sessions.log`: one `START` line per launch and an `END` line when the game closes
-  (`END|…|recovered` when the session was cut short and closed at its last heartbeat)
-- `/data/sleepless/live/<TITLEID>.txt`: a heartbeat updated every 30 seconds, so a session still
-  has an end time if the console loses power
-- `/data/sleepless/plugin_trace.log`: a step-by-step debug log
-
-A game suspended in the background still counts as running for now.
-
-## The interface
-
-After setting up the tracker the app opens its interface on the Library tab. All six tabs from the
-design mockup work: Library, Activity, Trophies, Storage, Export and Settings. For now they show the
-mockup's example data (users Ville and Guest-2); reading the tracker's `sessions.log` comes next.
+## Using it
 
 | Button | What it does |
-| --- | --- |
-| D-pad or left stick | Move between controls |
-| Cross | Press, pick or switch what is highlighted |
-| Circle | Close a popup or menu, or go back up to the tab bar |
-| L2 / R2 | Previous / next tab |
-| R1 | Switch between list and graph (Library, Activity, Trophies) |
-| Triangle | Game options (Library), next chart (Storage), export (Export) |
-| Square | Next drive (Storage) |
+|---|---|
+| **L2 / R2** | Previous / next tab |
+| **D-pad** | Move |
+| **Cross** | Select, open, change |
+| **Circle** | Back |
+| **Triangle** | Game options (Library), change chart (Storage) |
+| **Square** | Change drive (Storage) |
+| **R1** | Switch between list and graph |
 
-Settings that change the interface (background waves, game icons, 12 or 24 hour clock, hide system
-apps) take effect straight away. Settings are not saved yet, and the action buttons (back up,
-restore, delete, scan, reinstall, import font) and the Export button only show what they will do.
+The [user guide](docs/USER_GUIDE.md) walks through every tab and setting.
 
-## Installing a test build
+## Your data
 
-1. Open the latest run under **Actions → Build sleepless** and download the artifact.
-2. Unzip it and copy `sleepless-<version>-test-xxxxxxxx.pkg` to the root of a USB drive (exFAT or FAT32).
-3. Install the package with GoldHEN's package installer.
-4. Open sleepless with the USB drive plugged in, wait for the "Done" notification, and close it.
-5. Start any game. You should see "sleepless is tracking …".
+Everything sleepless writes stays on the console, in `/data/sleepless/`:
 
-## Removing the tracker
+| File | What it holds |
+|---|---|
+| `sessions.log` | One line when a game starts and one when it stops. The tracker only ever adds to it. |
+| `live/` | A heartbeat for each running game, so a session still ends at the right time after a power cut |
+| `settings.txt`, `edits.txt` | Your settings, and changes you made (hidden games, statuses, deleted sessions) |
+| `titles.txt`, `covers/` | Names and covers of every game seen, so they stay after an uninstall |
 
-Restart the PS4 (the tracker is gone until sleepless is opened again). To remove the files, delete
-`/system/sleepless` (with an FTP client that can write to the system partition) and copy
-`/data/sleepless/backup/plugins.ini.original` back over `/data/GoldHEN/plugins.ini`, or delete the
-`sleepless_tracker.prx` line from `plugins.ini`.
+Back these up from **Settings › Data › Back up to USB**. Details are in
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
-## Building
+## Open source
 
-GitHub Actions builds everything on each push (see `.github/workflows/build.yml`). To build
-locally on Linux you need the OpenOrbis PS4 toolchain (`OO_PS4_TOOLCHAIN`), the GoldHEN Plugin SDK
-(`GOLDHEN_SDK`), clang, lld and llvm, then follow the same steps as the workflow.
+sleepless is free and open source under the [MIT license](LICENSE). Each
+[release](../../releases) has the `.pkg` and the same files unpacked
+(`eboot.bin`, `sce_sys`, `sce_module`, `assets`) for anyone who wants to look inside or build their
+own package. Every push is built by GitHub Actions, so every download can be traced to its source.
 
-## Layout
+- Build it yourself: [docs/BUILDING.md](docs/BUILDING.md)
+- How it works: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
+- Third-party code and fonts: [THIRD_PARTY.md](THIRD_PARTY.md)
+- Changes: [CHANGELOG.md](CHANGELOG.md)
 
-- `plugin/`: the GoldHEN tracker plugin (C)
-- `app/`: the sleepless app package (C)
-  - `app/source/ui/`: the screens, drawn in software into a 1920 x 1080 canvas (anti-aliased
-    shapes in `canvas.c`, FreeType text in `font.c`, colours and sizes from the mockup in `theme.h`)
-  - `app/source/ui_main.c`: opens the SDL2 window, reads the controller and shows the canvas
-- `tools/`: build helpers (icon generator)
-- `tools/ui_preview/`: draws a screen on a desktop computer and saves it as an image, to check
-  layout without a console (`make -C tools/ui_preview && tools/ui_preview/preview out.ppm r2 down x`
-  draws the screen after pressing R2, down and Cross; needs FreeType)
+Bug reports and pull requests are welcome. For a bug, turn on **Settings › Data › Save diagnostics
+on start**, open sleepless with a USB drive plugged in and attach
+`sleepless-diagnostics/report.txt` and `data_read.txt` to the issue.
 
-## Credits
+## Thanks
 
-- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
-- [GoldHEN Plugin SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) (MIT); the GoldHEN syscall
-  helper in `app/source/main.c` is adapted from it
-- [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, the interface font (SIL Open
-  Font License 1.1, see `app/assets/fonts/SourceSans3-OFL.md`)
-- [mononoki](https://github.com/madmalik/mononoki) by Matthias Tellen, the logo and file name font (SIL Open Font
-  License 1.1, see `app/assets/fonts/mononoki-OFL.txt`)
-- Build setup modelled on [GoldHEN Plugins Repository](https://github.com/GoldHEN/GoldHEN_Plugins_Repository)
-  and [Apollo Save Tool](https://github.com/bucanero/apollo-ps4)
+GoldHEN and its plugin SDK, the OpenOrbis PS4 toolchain, Apollo Save Tool (whose package layout
+sleepless follows), SQLite, stb_image, Source Sans 3 and mononoki.
+
+sleepless is not affiliated with Sony Interactive Entertainment. "PlayStation" and "PS4" are
+trademarks of Sony Interactive Entertainment Inc.

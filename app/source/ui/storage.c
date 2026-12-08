@@ -42,23 +42,24 @@ static int on_drive(const sl_game *g, int drive)
 }
 
 // Drives to choose from: 0 internal, 1 external, 2 both (only with an external drive).
-static int drive_count(void) { return sl_data_get()->external.known ? 3 : 1; }
+static int drive_count(void) { return sl_data_get()->external_card.known ? 3 : 1; }
 
 static void build(const sl_app *a, breakdown *b)
 {
     const sl_data *d = sl_data_get();
     int drive = a->sto.drive % drive_count();
     memset(b, 0, sizeof(*b));
-    b->known = (drive != 1 && d->internal.known) || (drive != 0 && d->external.known);
+    const sl_drive *ext = &d->external_card;     // extended storage, or a USB drive
+    b->known = (drive != 1 && d->internal.known) || (drive != 0 && ext->known);
     if (drive != 1 && d->internal.known)
         b->cap += (float)(d->internal.total / 1e9);
-    if (drive != 0 && d->external.known)
-        b->cap += (float)(d->external.total / 1e9);
+    if (drive != 0 && ext->known)
+        b->cap += (float)(ext->total / 1e9);
     float used = 0;
     if (drive != 1 && d->internal.known)
         used += (float)((d->internal.total - d->internal.free) / 1e9);
-    if (drive != 0 && d->external.known)
-        used += (float)((d->external.total - d->external.free) / 1e9);
+    if (drive != 0 && ext->known)
+        used += (float)((ext->total - ext->free) / 1e9);
 
     // The biggest games by name, then the rest grouped.
     int order[SL_MAX_GAMES], n = 0;
@@ -126,7 +127,9 @@ static void build(const sl_app *a, breakdown *b)
     if (b->known && used > known)
     {
         part *p = &b->p[b->n++];
-        snprintf(p->name, sizeof(p->name), "System, captures and other");
+        snprintf(p->name, sizeof(p->name), "%s", drive == 0 ? "System, captures and other"
+                                                  : drive == 1 && !d->external.known ? "Files on the drive"
+                                                                                      : "System and other files");
         p->gb = used - known;
         p->color = SL_HEX(0x8d9bb3);
         p->game = -1;
@@ -523,6 +526,8 @@ int sl_storage_input(sl_app *a, sl_ui *ui, sl_input in)
     }
     if (in == SL_IN_SQUARE || (in == SL_IN_CROSS && f == ID_DRIVE))
     {
+        if (drive_count() == 1)
+            sl_toast(a, "No external drive found. Extended storage or a USB drive shows up here when connected.");
         a->sto.drive = (a->sto.drive % drive_count() + 1) % drive_count();
         return 1;
     }

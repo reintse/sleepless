@@ -1,13 +1,16 @@
-// sleepless test build 0.17
+// sleepless test build 0.18
 //
 // When you open it, it:
-//   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
-//   2. arms the tracker: asks GoldHEN to load it into the PS4 home screen
-//      process, where it watches which games run until the next restart,
-//   3. copies diagnostic files to a USB drive, if one is plugged in,
-//   4. reports what happened with PS4 notifications and a report.txt,
-//   5. reads the console's games, trophies, play counts and the tracker's
-//      sessions, and shows them (ui/). Close it with the PS button.
+//   1. gets full file access from GoldHEN and tidies up after old test builds,
+//      closing any session a power cut left open at its last heartbeat,
+//   2. arms the tracker: copies it to /system/sleepless and asks GoldHEN to
+//      load it into the PS4 home screen process (SceShellCore), where it
+//      watches which games run until the next restart,
+//   3. copies diagnostics to a USB drive when arming failed or when
+//      "Save diagnostics on start" is on,
+//   4. reads the console's games, trophies, play counts and the tracker's
+//      sessions, saves each game's cover, and shows the six tabs (ui/).
+// See docs/HOW_IT_WORKS.md.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,8 +27,10 @@
 
 #include "ui_main.h"
 #include "ui/data.h"
+#include "ui/icons.h"
+#include "ui/store.h"
 
-#define SL_VERSION      "0.17 (test)"
+#define SL_VERSION      "0.18 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -48,6 +53,7 @@
 // last attempt crashed the PS4, so sleepless does not try again on its own.
 #define SL_ARMING       SL_DIR "/arming_in_progress.txt"
 #define SL_TRACE_FILE   SL_DIR "/plugin_trace.log"
+#define SL_TRACE_PREV   SL_DIR "/plugin_trace_prev.log"
 // Exists only while the console's data is being read for the screens.
 #define SL_READING      SL_DIR "/reading_console.txt"
 
@@ -508,7 +514,9 @@ static int diagnostics(const char *usb)
 
     // The plugin's step-by-step trace, so the report shows how far it got inside games.
     size_t tlen = 0;
-    char *trace = read_text(SL_DIR "/plugin_trace.log", &tlen);
+    char *trace = read_text(SL_TRACE_FILE, &tlen);
+    if (!trace)
+        trace = read_text(SL_TRACE_PREV, &tlen);
     report("\n== Plugin trace (newest last) ==\n");
     if (trace)
     {
@@ -759,12 +767,13 @@ static int arm_tracker(void)
         report("  already armed since this boot, nothing to do\n");
         return 1;
     }
-    // A tracker log from an earlier session is collected before anything else,
-    // so a crash log is never lost. Arming waits for the next time sleepless opens.
+    // The tracker's log from the last session is kept as plugin_trace_prev.log
+    // (for diagnostics), and a new one starts with this session.
     if (file_exists(SL_TRACE_FILE))
     {
-        report("  found the tracker log from an earlier session; collecting it, not arming this time\n");
-        return -7;
+        unlink(SL_TRACE_PREV);
+        int r = rename(SL_TRACE_FILE, SL_TRACE_PREV);
+        report("  kept the tracker log from the last session as plugin_trace_prev.log (%d)\n", r);
     }
     if (!file_exists(PRX_SRC_ROOT) && !file_exists(PRX_SELF) && !file_exists(PRX_DST))
     {
@@ -886,7 +895,6 @@ static int armed_result = 0;
 int main(void)
 {
     report("sleepless %s\n", SL_VERSION);
-    notify("sleepless test %s is starting", SL_VERSION);
 
     // Read the plugin while /app0 still works (before full access changes the root).
     report("\n== Plugin file ==\n");
@@ -933,8 +941,6 @@ int main(void)
             notify("The canary loaded but could not write its file. Details are in the USB report.");
         else if (armed == -8)
             notify("The tracker could not be placed on the system partition, so it was not armed. Details are in the USB report.");
-        else if (armed == -7)
-            notify("Found the tracker log from last time. Collecting it, not arming. Open sleepless again to arm.");
         else if (armed == -4)
             notify("The last arming attempt restarted the PS4, so sleepless did not try again. Collecting the crash log...");
         else
@@ -944,9 +950,13 @@ int main(void)
         }
     }
 
+    // Diagnostics go to a USB drive only when something went wrong while
+    // arming, or when "Save diagnostics on start" is on (Settings, Data).
+    int want_diag = (armed_result != 0 && armed_result != 1) || sl_store_setting("diagnostics_usb", 0);
+    report("Diagnostics to USB: %s\n", want_diag ? "yes" : "no (not needed)");
     char usb[32];
     int usb_ok = find_usb(usb, sizeof(usb)) != NULL;
-    if (usb_ok)
+    if (usb_ok && want_diag)
     {
         if (g_probe)
         {
@@ -957,15 +967,9 @@ int main(void)
         }
         notify("Copying diagnostics to the USB drive...");
         diagnostics(usb);
-        if (armed_result == -7)
-        {
-            char keep[128];
-            snprintf(keep, sizeof(keep), SL_DIR "/plugin_trace_%ld.log", (long)time(NULL));
-            rename(SL_TRACE_FILE, keep);
-        }
-        notify("Done. Diagnostics are on the USB drive in the " DIAG_NAME " folder. You can close sleepless now.");
+        notify("Diagnostics saved to the USB drive, in the " DIAG_NAME " folder.");
     }
-    else
+    else if (want_diag)
     {
         if (g_probe)
             arm_probes(NULL);
@@ -980,15 +984,17 @@ int main(void)
     {
         write_text(SL_READING, "reading\n", 8);
         const sl_data *d = sl_data_get();
-        unlink(SL_READING);
         report("\n== Data for the screens ==\n%s", d->load_log);
         write_text(SL_DIR "/data_read.txt", d->load_log, strlen(d->load_log));
-        if (usb_ok)
+        if (usb_ok && want_diag)
         {
             char p[128];
             snprintf(p, sizeof(p), "%s/" DIAG_NAME "/data_read.txt", usb);
             write_text(p, d->load_log, strlen(d->load_log));
         }
+        // Keep a copy of every installed game's cover, for after it is uninstalled.
+        sl_icons_cache_installed(d);
+        unlink(SL_READING);
         write_text(SL_DIR "/last_report.txt", g_report, g_report_len);
     }
 

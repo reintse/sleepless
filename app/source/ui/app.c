@@ -21,9 +21,9 @@ const char *const sl_status_names[SL_STATUS_COUNT] = { "Playing", "Completed", "
 // Saved settings, by name, so new ones can be added without breaking old files.
 static const char *const k_toggle_keys[ST_TOGGLE_COUNT] = {
     "per_user", "goldhen_time", "hide_system_apps", "background_waves", "retroarch", "export_sessions", "game_icons",
-    "hide_homebrew_tools",
+    "hide_homebrew_tools", "notify_on_start", "diagnostics_usb",
 };
-static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0 };
 static const char *const k_select_keys[SS_SELECT_COUNT] = { "ignore_short", "start_tab", "clock", "week_start", "export_first" };
 static const int k_select_default[SS_SELECT_COUNT] = { 1, 0, 0, 0, 0 };
 static const int k_select_count[SS_SELECT_COUNT] = { 4, 4, 2, 2, 3 };
@@ -57,6 +57,17 @@ void sl_app_save_settings(sl_app *app)
     }
     if (sl_store_settings_end() != 0)
         sl_toast(app, "Settings could not be saved to %s", sl_store_dir());
+    // The tracker checks for this file before showing "sleepless is tracking".
+    char p[360];
+    snprintf(p, sizeof(p), "%s/no_notify", sl_store_dir());
+    if (app->set.t[ST_NOTIFY])
+        remove(p);
+    else
+    {
+        FILE *f = fopen(p, "w");
+        if (f)
+            fclose(f);
+    }
 }
 
 int sl_app_profile_ok(const sl_app *app, int profile)

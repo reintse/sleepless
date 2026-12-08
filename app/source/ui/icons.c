@@ -6,6 +6,9 @@
 
 #include "icons.h"
 #include "platform.h"
+#include "store.h"
+
+#include <sys/stat.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,6 +109,101 @@ static uint32_t *load_cover(const char *p)
     return out;
 }
 
+// Covers are also kept in /data/sleepless/covers/<id>.cov (the shrunk
+// pixels after an 8-byte header), so a game keeps its cover after it is
+// uninstalled and covers load without decoding.
+static const char k_magic[8] = { 'S', 'L', 'C', 'V', '1', 0, (char)COVER, 0 };
+
+static void cache_path(char *out, size_t n, const char *id)
+{
+    snprintf(out, n, "%s/covers/%s.cov", sl_store_dir(), id);
+}
+
+static uint32_t *load_cached(const char *id)
+{
+    char p[400];
+    cache_path(p, sizeof(p), id);
+    FILE *f = fopen(p, "rb");
+    if (!f)
+        return NULL;
+    char head[8];
+    uint32_t *px = NULL;
+    if (fread(head, 1, 8, f) == 8 && memcmp(head, k_magic, 8) == 0)
+    {
+        px = malloc(sizeof(uint32_t) * COVER * COVER);
+        if (px && fread(px, sizeof(uint32_t), COVER * COVER, f) != COVER * COVER)
+        {
+            free(px);
+            px = NULL;
+        }
+    }
+    fclose(f);
+    return px;
+}
+
+static void save_cached(const char *id, const uint32_t *px)
+{
+    char dir[360], p[400], tmp[410];
+    snprintf(dir, sizeof(dir), "%s/covers", sl_store_dir());
+    mkdir(sl_store_dir(), 0777);
+    mkdir(dir, 0777);
+    cache_path(p, sizeof(p), id);
+    snprintf(tmp, sizeof(tmp), "%s.new", p);
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    int ok = fwrite(k_magic, 1, 8, f) == 8 && fwrite(px, sizeof(uint32_t), COVER * COVER, f) == COVER * COVER;
+    ok &= fclose(f) == 0;
+    if (ok)
+        rename(tmp, p);
+    else
+        remove(tmp);
+}
+
+static int cached(const char *id)
+{
+    char p[400];
+    struct stat st;
+    cache_path(p, sizeof(p), id);
+    return stat(p, &st) == 0 && st.st_size == 8 + (off_t)sizeof(uint32_t) * COVER * COVER;
+}
+
+// The installed icon of a game, or NULL.
+static uint32_t *load_installed(const sl_game *g)
+{
+    char p[400];
+    const char *root = sl_plat_root();
+    const char *const places[] = {
+        "%s/user/appmeta/%s/icon0.png",
+        "%s/user/appmeta/external/%s/icon0.png",
+        "%s/system_data/priv/appmeta/%s/icon0.png",
+        "%s/system_data/priv/appmeta/external/%s/icon0.png",
+    };
+    uint32_t *px = NULL;
+    for (size_t k = 0; k < sizeof(places) / sizeof(places[0]) && !px; k++)
+    {
+        snprintf(p, sizeof(p), places[k], root, g->id);
+        px = load_cover(p);
+    }
+    return px;
+}
+
+void sl_icons_cache_installed(const sl_data *d)
+{
+    for (int i = 0; i < d->game_count; i++)
+    {
+        const sl_game *g = &d->games[i];
+        if (g->where == W_UNINSTALLED || g->where == W_RETROARCH || g->where == W_SYSTEM || cached(g->id))
+            continue;
+        uint32_t *px = load_installed(g);
+        if (px)
+        {
+            save_cached(g->id, px);
+            free(px);
+        }
+    }
+}
+
 static const uint32_t *cover_of(const sl_game *g)
 {
     for (int i = 0; i < g_cover_n; i++)
@@ -127,24 +225,20 @@ static const uint32_t *cover_of(const sl_game *g)
     if (g->where == W_RETROARCH)
         return NULL;
 
-    // Where icons live: installed apps (internal, then extended storage),
-    // system apps, then the trophy set's icon for games that are gone.
-    char p[400];
-    const char *root = sl_plat_root();
-    const char *const places[] = {
-        "%s/user/appmeta/%s/icon0.png",
-        "%s/user/appmeta/external/%s/icon0.png",
-        "%s/system_data/priv/appmeta/%s/icon0.png",
-        "%s/system_data/priv/appmeta/external/%s/icon0.png",
-    };
-    for (size_t k = 0; k < sizeof(places) / sizeof(places[0]) && !c->px; k++)
+    // Installed icon first (it may have changed with an update), then the
+    // saved copy, then the trophy set's icon for games that are gone.
+    if (g->where != W_UNINSTALLED)
     {
-        snprintf(p, sizeof(p), places[k], root, g->id);
-        c->px = load_cover(p);
+        c->px = load_installed(g);
+        if (c->px && g->where != W_SYSTEM && !cached(g->id))
+            save_cached(g->id, c->px);
     }
+    if (!c->px)
+        c->px = load_cached(g->id);
     if (!c->px && g->npcomm[0])
     {
-        snprintf(p, sizeof(p), "%s/user/trophy/conf/%s/ICON0.PNG", root, g->npcomm);
+        char p[400];
+        snprintf(p, sizeof(p), "%s/user/trophy/conf/%s/ICON0.PNG", sl_plat_root(), g->npcomm);
         c->px = load_cover(p);
     }
     if (c->px)
