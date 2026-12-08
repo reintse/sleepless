@@ -1,4 +1,4 @@
-// sleepless test build 0.03
+// sleepless test build 0.04
 //
 // This first build has no screen of its own. When you open it, it:
 //   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.03 (test)"
+#define SL_VERSION      "0.04 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -314,15 +314,18 @@ static int install_plugin(void)
         report("  plugins.ini did not exist, creating it\n");
     }
 
-    if (ini && strstr(ini, INI_LINE))
+    // Make GoldHEN's plugin loader announce what it loads (a [settings] option it supports),
+    // and make sure the tracker is listed under [default].
+    int has_line = ini && strstr(ini, INI_LINE) != NULL;
+    int has_notify = ini && strstr(ini, "show_load_notification") != NULL;
+    if (has_line && has_notify)
     {
-        report("  plugins.ini already loads the tracker\n");
+        report("  plugins.ini already loads the tracker and shows load notifications\n");
         free(ini);
         return 0;
     }
 
-    // Add the tracker under [default] so it loads for every game.
-    size_t cap = len + 256;
+    size_t cap = len + 512;
     char *out = malloc(cap);
     if (!out)
     {
@@ -330,34 +333,85 @@ static int install_plugin(void)
         return -1;
     }
     size_t o = 0;
-    char *sect = ini ? strstr(ini, "[default]") : NULL;
-    if (sect)
+    const char *settings_hdr = "[settings]";
+    const char *notify_line = "show_load_notification=true\n";
+    char *src = ini ? ini : (char *)"";
+    size_t src_len = ini ? len : 0;
+
+    // 1. Settings: add the option under an existing [settings], or add the section at the top.
+    if (!has_notify)
     {
-        char *eol = strchr(sect, '\n');
-        size_t head = eol ? (size_t)(eol - ini) + 1 : len;
-        memcpy(out, ini, head);
-        o = head;
-        if (!eol)
-            out[o++] = '\n';
-        o += (size_t)snprintf(out + o, cap - o, "%s\n", INI_LINE);
-        memcpy(out + o, ini + head, len - head);
-        o += len - head;
+        char *sect = strstr(src, settings_hdr);
+        if (sect)
+        {
+            char *eol = strchr(sect, '\n');
+            size_t head = eol ? (size_t)(eol - src) + 1 : src_len;
+            memcpy(out, src, head);
+            o = head;
+            if (!eol)
+                out[o++] = '\n';
+            o += (size_t)snprintf(out + o, cap - o, "%s", notify_line);
+            memcpy(out + o, src + head, src_len - head);
+            o += src_len - head;
+        }
+        else
+        {
+            o += (size_t)snprintf(out + o, cap - o, "%s\n%s\n", settings_hdr, notify_line);
+            memcpy(out + o, src, src_len);
+            o += src_len;
+        }
+        report("  turned on GoldHEN's plugin load notification\n");
     }
     else
     {
-        if (ini && len)
+        memcpy(out, src, src_len);
+        o = src_len;
+    }
+    out[o] = '\0';
+
+    // 2. Tracker line under [default].
+    if (!has_line)
+    {
+        char *tmp = malloc(cap);
+        if (!tmp)
         {
-            memcpy(out, ini, len);
-            o = len;
-            if (out[o - 1] != '\n')
-                out[o++] = '\n';
+            free(out);
+            free(ini);
+            return -1;
         }
-        o += (size_t)snprintf(out + o, cap - o, "\n[default]\n%s\n", INI_LINE);
+        size_t t = 0;
+        char *sect = strstr(out, "[default]");
+        if (sect)
+        {
+            char *eol = strchr(sect, '\n');
+            size_t head = eol ? (size_t)(eol - out) + 1 : o;
+            memcpy(tmp, out, head);
+            t = head;
+            if (!eol)
+                tmp[t++] = '\n';
+            t += (size_t)snprintf(tmp + t, cap - t, "%s\n", INI_LINE);
+            memcpy(tmp + t, out + head, o - head);
+            t += o - head;
+        }
+        else
+        {
+            memcpy(tmp, out, o);
+            t = o;
+            if (t && tmp[t - 1] != '\n')
+                tmp[t++] = '\n';
+            t += (size_t)snprintf(tmp + t, cap - t, "\n[default]\n%s\n", INI_LINE);
+        }
+        free(out);
+        out = tmp;
+        o = t;
+        report("  added the tracker to plugins.ini under [default]\n");
     }
 
     int ok = write_text(GH_INI, out, o);
-    report(ok == 0 ? "  added the tracker to plugins.ini under [default]\n"
-                   : "  ERROR: could not write plugins.ini\n");
+    if (ok != 0)
+        report("  ERROR: could not write plugins.ini\n");
+    else
+        report("  plugins.ini is now:\n%.*s\n", (int)o, out);
     free(out);
     free(ini);
     return ok;
