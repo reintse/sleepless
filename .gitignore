@@ -20,3 +20,6 @@ app/sce_module/
 # Local toolchains and SDKs
 OpenOrbis/
 deps/
+
+# Desktop preview of the interface
+tools/ui_preview/preview

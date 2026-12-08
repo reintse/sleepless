@@ -2,10 +2,16 @@ name: Build sleepless
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
     paths-ignore:
       - "**/*.md"
+      - "docs/**"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.ref }}-${{ github.event_name }}
@@ -35,6 +41,13 @@ jobs:
           echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/deps/GoldHEN_SDK" >> $GITHUB_ENV
           echo "SHORT_SHA=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
           echo "APP_VERSION=$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')" >> $GITHUB_ENV
+          # Tagged releases (v1.0...) are named sleepless-<version>; every other
+          # build is a test build named after its commit.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "BUILD_NAME=sleepless-$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')" >> $GITHUB_ENV
+          else
+            echo "BUILD_NAME=sleepless-$(sed -n 's/^VERSION *:= *//p' app/Makefile | sed 's/^0*\([0-9]\)/\1/')-test-$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
+          fi
 
       # Pinned to the toolchain release Apollo Save Tool builds its .pkg with.
       - name: Download OpenOrbis toolchain
@@ -67,17 +80,70 @@ jobs:
       - name: Build app package
         run: |
           make -C app
-          mkdir -p out
-          cp app/IV0000-SLPL00001_00-SLEEPLESS0000000.pkg "out/sleepless-${APP_VERSION}-test-${SHORT_SHA}.pkg"
-          cp plugin/bin/sleepless_tracker.prx out/
+          mkdir -p out unpacked/${BUILD_NAME}
+          cp app/IV0000-SLPL00001_00-SLEEPLESS0000000.pkg "out/${BUILD_NAME}.pkg"
+          # The same files the package holds, unpacked, for anyone who wants to
+          # look inside or build their own package.
+          cd app
+          cp --parents eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx \
+            sce_module/* assets/*/* "../unpacked/${BUILD_NAME}/"
+          cd ..
+          cp LICENSE THIRD_PARTY.md "unpacked/${BUILD_NAME}/"
+          (cd unpacked && zip -qr "../out/${BUILD_NAME}-unpacked.zip" "${BUILD_NAME}")
+          ls -la out
 
       - name: Show package layout on failure
         if: failure()
         run: cat app/pkg.gp4 || true
 
-      - name: Upload build
+      # The .pkg on its own, not inside a zip.
+      - name: Upload package
         uses: actions/upload-artifact@v7
         with:
-          name: sleepless-${{ env.APP_VERSION }}-test-${{ env.SHORT_SHA }}
+          path: out/${{ env.BUILD_NAME }}.pkg
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload unpacked files
+        uses: actions/upload-artifact@v7
+        with:
+          path: out/${{ env.BUILD_NAME }}-unpacked.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Keep files for the release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
           path: out/*
           if-no-files-found: error
+
+  # Pushing a tag such as v1.0 publishes a GitHub release with the .pkg and
+  # the unpacked files.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Get the built files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "sleepless ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
