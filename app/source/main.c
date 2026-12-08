@@ -1,4 +1,4 @@
-// sleepless test build 0.13
+// sleepless test build 0.14
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -23,7 +23,7 @@
 
 #include "ui_main.h"
 
-#define SL_VERSION      "0.13 (test)"
+#define SL_VERSION      "0.14 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
