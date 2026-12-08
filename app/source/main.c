@@ -1,4 +1,4 @@
-// sleepless test build 0.07
+// sleepless test build 0.08
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.07 (test)"
+#define SL_VERSION      "0.08 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -712,17 +712,19 @@ static int arm_tracker(void)
         report("  already armed since this boot, nothing to do\n");
         return 1;
     }
-    if (!file_exists(PRX_SELF) && !file_exists(PRX_DST))
+    if (!file_exists(PRX_SRC_ROOT) && !file_exists(PRX_SELF) && !file_exists(PRX_DST))
     {
         report("  the tracker file is missing, cannot arm\n");
         return -3;
     }
     // Try each process with each copy until one loads.
+    // The copy inside the sleepless package comes first: 0.07 showed the PS4
+    // refuses to load the tracker from /data, even into sleepless itself.
     static const char *procs[] = {"SceShellCore", "SceShellUI"};
-    static const char *paths[] = {PRX_SELF, PRX_DST};
+    static const char *paths[] = {PRX_SRC_ROOT, PRX_SELF, PRX_DST};
     int r = -1;
     for (int p = 0; p < 2 && r == -1; p++)
-        for (int f = 0; f < 2 && r == -1; f++)
+        for (int f = 0; f < 3 && r == -1; f++)
             if (file_exists(paths[f]))
                 r = arm_one(procs[p], paths[f]);
     return r;
@@ -731,80 +733,62 @@ static int arm_tracker(void)
 // ---------------------------------------------------------------------------
 // Probes: work out why GoldHEN cannot load the tracker into a system process.
 
-int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
-
-// Lists running processes (pid and name) so we know the exact process names.
-static void list_processes(const char *usb_dir)
+static void header(const char *label, const char *path)
 {
-    report("\n  running processes:\n");
-    int mib[4] = {1 /* CTL_KERN */, 14 /* KERN_PROC */, 8 /* KERN_PROC_PROC */, 0};
-    size_t len = 0;
-    if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0 || len == 0)
+    unsigned char h[16];
+    memset(h, 0, sizeof(h));
+    FILE *f = fopen(path, "rb");
+    if (!f)
     {
-        report("    could not list processes\n");
+        report("    %s: cannot open %s\n", label, path);
         return;
     }
-    len += 64 * 1024;
-    unsigned char *buf = malloc(len);
-    if (!buf)
-        return;
-    if (sysctl(mib, 3, buf, &len, NULL, 0) != 0)
-    {
-        report("    could not list processes (second call)\n");
-        free(buf);
-        return;
-    }
-    if (usb_dir)
-    {
-        char path[256];
-        snprintf(path, sizeof(path), "%s/processes.bin", usb_dir);
-        write_text(path, (const char *)buf, len);
-    }
-    int size = *(int *)buf; // ki_structsize
-    report("    %zu bytes, entry size %d\n", len, size);
-    if (size < 0x200 || size > 0x2000)
-    {
-        free(buf);
-        return;
-    }
-    for (size_t off = 0; off + (size_t)size <= len; off += (size_t)size)
-    {
-        int pid = *(int *)(buf + off + 0x48);
-        char name[20];
-        memcpy(name, buf + off + 0x1bf, 19); // ki_comm
-        name[19] = '\0';
-        for (int i = 0; name[i]; i++)
-            if ((unsigned char)name[i] < 32 || (unsigned char)name[i] > 126)
-                name[i] = '?';
-        report("    %5d %s\n", pid, name);
-    }
-    free(buf);
-}
-
-static void probe_load(const char *process, const char *path)
-{
-    struct proc_prx_load args;
-    memset(&args, 0, sizeof(args));
-    strncpy(args.process_name, process, sizeof(args.process_name) - 1);
-    strncpy(args.prx_path, path, sizeof(args.prx_path) - 1);
-    int ret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
-    report("    GoldHEN load %s into '%s': call %d, result 0x%llx\n", path, process, ret, (unsigned long long)args.res);
+    size_t n = fread(h, 1, sizeof(h), f);
+    fclose(f);
+    report("    %s (%lld bytes): ", label, file_size(path));
+    for (size_t i = 0; i < n; i++)
+        report("%02x ", h[i]);
+    report("\n");
 }
 
 static void arm_probes(const char *usb_dir)
 {
     report("\n== Arming probes ==\n");
-    report("  1. a process that does not exist (shows GoldHEN's 'no such process' answer):\n");
-    probe_load("SleeplessNoSuchProcess", PRX_SELF);
-    report("  2. a system library into the home screen (does loading work there at all?):\n");
-    probe_load("SceShellCore", "/system/common/lib/libSceFios2.sprx");
-    probe_load("SceShellCore", "/system/common/lib/libSceNet.sprx");
-    report("  3. the tracker loaded by sleepless itself (is the tracker file loadable at all?):\n");
-    int h = (int)sceKernelLoadStartModule(PRX_SELF, 0, NULL, 0, NULL, NULL);
-    report("    sceKernelLoadStartModule(%s): 0x%08x\n", PRX_SELF, (uint32_t)h);
-    report("  4. the tracker into sleepless through GoldHEN:\n");
-    probe_load("eboot.bin", PRX_SELF);
-    list_processes(usb_dir);
+    report("  1. sleepless loads the tracker from inside its own package:\n");
+    int h = (int)sceKernelLoadStartModule(PRX_SRC_ROOT, 0, NULL, 0, NULL, NULL);
+    report("    %s: 0x%08x\n", PRX_SRC_ROOT, (uint32_t)h);
+
+    report("  2. sleepless loads a known-good library copied to /data/self:\n");
+    const char *good = "/mnt/sandbox/pfsmnt/SLPL00001-app0/sce_module/libSceFios2.prx";
+    const char *copy = SELF_DIR "/sl_probe.prx";
+    long long c = copy_file(good, copy, 4 * 1024 * 1024);
+    report("    copied %lld bytes\n", c);
+    h = (int)sceKernelLoadStartModule(copy, 0, NULL, 0, NULL, NULL);
+    report("    %s: 0x%08x\n", copy, (uint32_t)h);
+
+    report("  3. file headers:\n");
+    header("tracker", PRX_SRC_ROOT);
+    header("libSceFios2", good);
+    header("libc", "/mnt/sandbox/pfsmnt/SLPL00001-app0/sce_module/libc.prx");
+    DIR *d = opendir("/data/self/retroarch/cores");
+    if (d)
+    {
+        struct dirent *e;
+        int shown = 0;
+        while ((e = readdir(d)) && shown < 2)
+        {
+            if (e->d_name[0] == '.')
+                continue;
+            char path[300];
+            snprintf(path, sizeof(path), "/data/self/retroarch/cores/%s", e->d_name);
+            header(e->d_name, path);
+            shown++;
+        }
+        closedir(d);
+    }
+    else
+        report("    no /data/self/retroarch/cores folder\n");
+    (void)usb_dir;
 }
 
 // ---------------------------------------------------------------------------
