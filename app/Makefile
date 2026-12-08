@@ -7,7 +7,7 @@
 #   sce_module/libc.prx, libSceFios2.prx  (startup libraries every OpenOrbis app needs)
 
 TITLE      := sleepless
-VERSION    := 00.08
+VERSION    := 00.09
 TITLE_ID   := SLPL00001
 CONTENT_ID := IV0000-SLPL00001_00-SLEEPLESS0000000
 

@@ -1,4 +1,4 @@
-// sleepless test build 0.08
+// sleepless test build 0.09
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.08 (test)"
+#define SL_VERSION      "0.09 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -38,6 +38,9 @@
 #define PRX_SELF        SELF_DIR "/" PRX_NAME
 #define DIAG_NAME       "sleepless-diagnostics"
 #define SL_ALIVE        SL_DIR "/watcher_alive.txt"
+// Exists only while an arming attempt runs. If it is still there at start, the
+// last attempt crashed the PS4, so sleepless does not try again on its own.
+#define SL_ARMING       SL_DIR "/arming_in_progress.txt"
 
 // ---------------------------------------------------------------------------
 // GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
@@ -682,7 +685,11 @@ static int arm_one(const char *process, const char *path)
     memset(&args, 0, sizeof(args));
     strncpy(args.process_name, process, sizeof(args.process_name) - 1);
     strncpy(args.prx_path, path, sizeof(args.prx_path) - 1);
+    char marker[200];
+    snprintf(marker, sizeof(marker), "loading %s into %s at %ld\n", path, process, (long)time(NULL));
+    write_text(SL_ARMING, marker, strlen(marker));
     int ret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
+    unlink(SL_ARMING);
     report("  load %s into %s: call %d, result %lld (0x%llx)\n", path, process, ret, (long long)(int64_t)args.res, (unsigned long long)args.res);
     if (ret != 0 || (int64_t)args.res < 0)
         return -1;
@@ -705,6 +712,22 @@ static int arm_one(const char *process, const char *path)
 static int arm_tracker(void)
 {
     report("\n== Arming the tracker ==\n");
+    if (file_exists(SL_ARMING))
+    {
+        char *last = read_text(SL_ARMING, NULL);
+        report("  the last arming attempt never finished (the PS4 restarted during it):\n  %s\n", last ? last : "?");
+        free(last);
+        report("  not trying again; the tracker trace below shows how far it got\n");
+        return -4;
+    }
+    // 0.08 crashed the PS4 without leaving a marker, so the first 0.09 run only collects logs.
+    const char *first = SL_DIR "/first_run_0.09.txt";
+    if (!file_exists(first))
+    {
+        write_text(first, "1\n", 2);
+        report("  first run of 0.09: only collecting the crash log from 0.08, not arming\n");
+        return -4;
+    }
     long age = watcher_age();
     report("  last watcher heartbeat: %ld s ago (-1 = never)\n", age);
     if (age >= 0 && age < 60)
@@ -833,6 +856,8 @@ int main(void)
             notify("sleepless is armed and tracking games until the next restart.");
         else if (armed == -2)
             notify("Tracker loaded but did not report in. Details are in the USB report.");
+        else if (armed == -4)
+            notify("The last arming attempt restarted the PS4, so sleepless did not try again. Collecting the crash log...");
         else
         {
             notify("Arming the tracker failed (%d). Running checks, this takes a few seconds...", armed);

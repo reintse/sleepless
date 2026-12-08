@@ -326,7 +326,7 @@ static int scan_sandbox(int pass)
 static void *watch_thread(void *arg)
 {
     (void)arg;
-    trace("watcher: thread running");
+    trace("watcher: thread running, user %08x", (uint32_t)current_user());
     sceKernelMkdir(SL_DIR, 0777);
     sceKernelMkdir(SL_LIVE_DIR, 0777);
     int pass = 0;
@@ -364,6 +364,7 @@ static void *watch_thread(void *arg)
 
 static void start_watcher(void)
 {
+    trace("watcher: checking for an earlier watcher");
     if (watcher_alive())
     {
         trace("watcher: another watcher is already running, not starting a second one");
@@ -374,6 +375,7 @@ static void start_watcher(void)
     snprintf(text, sizeof(text), "%ld|start\n", (long)time(NULL));
     write_file(SL_ALIVE, text);
 
+    trace("watcher: heartbeat claimed, creating thread");
     memset(g_games, 0, sizeof(g_games));
     g_watch = true;
     OrbisPthread thread;
@@ -477,11 +479,28 @@ int32_t attr_public plugin_unload(int32_t argc, const char *argv[])
     return 0;
 }
 
+// First sign of life, using no libc at all (no formatting).
+static void trace_raw(const char *text)
+{
+    sceKernelMkdir(SL_DIR, 0777);
+    int fd = sceKernelOpen(SL_TRACE, SL_O_WRONLY | SL_O_CREAT | SL_O_APPEND, 0777);
+    if (fd < 0)
+        return;
+    size_t n = 0;
+    while (text[n])
+        n++;
+    sceKernelWrite(fd, text, n);
+    sceKernelClose(fd);
+}
+
 int32_t attr_module_hidden module_start(int64_t argc, const void *args)
 {
+    trace_raw("module_start: entered\n");
     struct proc_info me;
     memset(&me, 0, sizeof(me));
+    trace_raw("module_start: asking GoldHEN for process info\n");
     int pi = sys_sdk_proc_info(&me);
+    trace_raw("module_start: process info returned\n");
     me.name[sizeof(me.name) - 1] = '\0';
     me.titleid[sizeof(me.titleid) - 1] = '\0';
     trace("module_start: loaded into '%s' (title '%s', proc_info %d, time %ld)", me.name, me.titleid, pi, (long)time(NULL));
