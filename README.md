@@ -19,7 +19,7 @@ GoldHEN v2.4b18.14), so since test 0.05 sleepless does not rely on it.
 
 When you open the sleepless app it:
 
-1. **Copies the tracker** (`sleepless_tracker.prx`) to `/data/GoldHEN/plugins/`. It also adds it
+1. **Copies the tracker** (`sleepless_tracker.prx`) to `/data/self/sleepless/` (system processes only load code from allowed folders) and to `/data/GoldHEN/plugins/`. It also adds it
    under `[default]` in `/data/GoldHEN/plugins.ini` for setups where the plugin loader works. The
    original `plugins.ini` is backed up once to `/data/sleepless/backup/plugins.ini.original`.
 2. **Arms the tracker.** It asks GoldHEN to load the tracker into the PS4 home screen process

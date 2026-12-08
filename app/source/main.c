@@ -1,4 +1,4 @@
-// sleepless test build 0.05
+// sleepless test build 0.06
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.05 (test)"
+#define SL_VERSION      "0.06 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -33,6 +33,9 @@
 #define PRX_SRC_ROOT    "/mnt/sandbox/pfsmnt/SLPL00001-app0/assets/misc/" PRX_NAME
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
+// System processes only load code from allowed folders; HEN allows /data/self.
+#define SELF_DIR        "/data/self/sleepless"
+#define PRX_SELF        SELF_DIR "/" PRX_NAME
 #define DIAG_NAME       "sleepless-diagnostics"
 #define SL_ALIVE        SL_DIR "/watcher_alive.txt"
 
@@ -300,6 +303,11 @@ static int install_plugin(void)
         return -1;
     }
     report("  wrote plugin (%zu bytes) to %s\n", g_prx_len, PRX_DST);
+    make_dirs(SELF_DIR);
+    if (write_text(PRX_SELF, (const char *)g_prx, g_prx_len) == 0)
+        report("  wrote plugin to %s\n", PRX_SELF);
+    else
+        report("  could not write plugin to %s\n", PRX_SELF);
 
     size_t len = 0;
     char *ini = read_text(GH_INI, &len);
@@ -668,14 +676,14 @@ static long watcher_age(void)
     return (long)time(NULL) - when;
 }
 
-static int arm_one(const char *process)
+static int arm_one(const char *process, const char *path)
 {
     struct proc_prx_load args;
     memset(&args, 0, sizeof(args));
     strncpy(args.process_name, process, sizeof(args.process_name) - 1);
-    strncpy(args.prx_path, PRX_DST, sizeof(args.prx_path) - 1);
+    strncpy(args.prx_path, path, sizeof(args.prx_path) - 1);
     int ret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
-    report("  load into %s: call %d, result %lld (0x%llx)\n", process, ret, (long long)(int64_t)args.res, (unsigned long long)args.res);
+    report("  load %s into %s: call %d, result %lld (0x%llx)\n", path, process, ret, (long long)(int64_t)args.res, (unsigned long long)args.res);
     if (ret != 0 || (int64_t)args.res < 0)
         return -1;
     // Give the watcher a moment to write its first heartbeat.
@@ -704,14 +712,19 @@ static int arm_tracker(void)
         report("  already armed since this boot, nothing to do\n");
         return 1;
     }
-    if (!file_exists(PRX_DST))
+    if (!file_exists(PRX_SELF) && !file_exists(PRX_DST))
     {
-        report("  %s is missing, cannot arm\n", PRX_DST);
+        report("  the tracker file is missing, cannot arm\n");
         return -3;
     }
-    int r = arm_one("SceShellCore");
-    if (r == -1)
-        r = arm_one("SceShellUI");
+    // Try each process with each copy until one loads.
+    static const char *procs[] = {"SceShellCore", "SceShellUI"};
+    static const char *paths[] = {PRX_SELF, PRX_DST};
+    int r = -1;
+    for (int p = 0; p < 2 && r == -1; p++)
+        for (int f = 0; f < 2 && r == -1; f++)
+            if (file_exists(paths[f]))
+                r = arm_one(procs[p], paths[f]);
     return r;
 }
 
