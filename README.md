@@ -12,38 +12,48 @@ and keeps that history even after a game is uninstalled.
 Status: **test build 0.01**. This build has no screens yet. It proves that tracking works on a
 real console and collects the information needed to build the real app.
 
-## What test build 0.01 does
+## What the current test build does
+
+GoldHEN's plugin loader does not run on every setup (it never ran on firmware 13.02 with
+GoldHEN v2.4b18.14), so since test 0.05 sleepless does not rely on it.
 
 When you open the sleepless app it:
 
-1. **Installs the tracker plugin.** Copies `sleepless_tracker.prx` to `/data/GoldHEN/plugins/` and
-   adds it under `[default]` in `/data/GoldHEN/plugins.ini`. The original `plugins.ini` is backed up
-   once to `/data/sleepless/backup/plugins.ini.original`.
-2. **Saves diagnostics to a USB drive**, if one is plugged in, in a `sleepless-diagnostics` folder:
+1. **Copies the tracker** (`sleepless_tracker.prx`) to `/data/GoldHEN/plugins/`. It also adds it
+   under `[default]` in `/data/GoldHEN/plugins.ini` for setups where the plugin loader works. The
+   original `plugins.ini` is backed up once to `/data/sleepless/backup/plugins.ini.original`.
+2. **Arms the tracker.** It asks GoldHEN to load the tracker into the PS4 home screen process
+   (`SceShellCore`). From there it checks every 10 seconds which games are running and logs them.
+   This lasts until the next restart, so open sleepless once after each boot (after WebKitty and
+   GoldHEN). Opening it again while armed does nothing.
+3. **Saves diagnostics to a USB drive**, if one is plugged in, in a `sleepless-diagnostics` folder:
    folder listings, the system's app databases, trophy databases, RetroArch play logs, GoldHEN's
    plugin config and the tracker's log. Nothing is sent anywhere.
-3. **Reports with notifications** and a `report.txt`. Then it stays open; close it with the PS button.
+4. **Reports with notifications** and a `report.txt`. Then it stays open; close it with the PS button.
 
-The tracker plugin then runs with every game. In this test build it shows a
-"sleepless is tracking CUSAxxxxx" notification when a game starts. It writes:
+In test builds the tracker shows a "sleepless is tracking CUSAxxxxx" notification when a game
+starts. It writes:
 
-- `/data/sleepless/sessions.log`: one `START` line per launch and an `END` line on clean exit
+- `/data/sleepless/sessions.log`: one `START` line per launch and an `END` line when the game closes
 - `/data/sleepless/live/<TITLEID>.txt`: a heartbeat updated every 30 seconds, so a session still
-  has an end time if the game crashes or the power goes out
+  has an end time if the console loses power
+- `/data/sleepless/plugin_trace.log`: a step-by-step debug log
+
+A game suspended in the background still counts as running for now.
 
 ## Installing a test build
 
 1. Open the latest run under **Actions → Build sleepless** and download the artifact.
-2. Unzip it and copy `sleepless-test-xxxxxxxx.pkg` to the root of a USB drive (exFAT or FAT32).
-3. On the PS4, make sure **plugins are enabled** in the GoldHEN menu, then install the package with
-   GoldHEN's package installer.
-4. Open sleepless once with the USB drive plugged in, wait for the "Done" notification, and close it.
+2. Unzip it and copy `sleepless-<version>-test-xxxxxxxx.pkg` to the root of a USB drive (exFAT or FAT32).
+3. Install the package with GoldHEN's package installer.
+4. Open sleepless with the USB drive plugged in, wait for the "Done" notification, and close it.
 5. Start any game. You should see "sleepless is tracking …".
 
 ## Removing the tracker
 
-Copy `/data/sleepless/backup/plugins.ini.original` back over `/data/GoldHEN/plugins.ini`,
-or delete the `sleepless_tracker.prx` line from `plugins.ini`.
+Restart the PS4 (the tracker is gone until sleepless is opened again). To remove the files, copy
+`/data/sleepless/backup/plugins.ini.original` back over `/data/GoldHEN/plugins.ini`, or delete the
+`sleepless_tracker.prx` line from `plugins.ini`.
 
 ## Building
 

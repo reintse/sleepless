@@ -1,6 +1,15 @@
-// sleepless tracker: a GoldHEN plugin that records when games start and stop.
+// sleepless tracker: records when games start and stop.
 //
-// GoldHEN loads this plugin into every game listed under [default] in
+// It runs in one of two ways:
+//
+// Watcher mode (test 0.05 and later): the sleepless app asks GoldHEN to load
+// this file into the PS4 home screen process (SceShellCore). module_start
+// then starts a thread that checks every few seconds which games are running
+// (each running game has a folder in /mnt/sandbox) and logs START and END
+// lines for them. This is lost on restart, so sleepless re-arms it once per boot.
+//
+// Plugin mode (needs GoldHEN's plugin loader, which does not run on every
+// setup): GoldHEN loads this plugin into every game listed under [default] in
 // /data/GoldHEN/plugins.ini. For each game it:
 //   1. appends a START line to /data/sleepless/sessions.log,
 //   2. rewrites /data/sleepless/live/<TITLEID>.txt every 30 seconds
@@ -25,11 +34,18 @@
 #define SL_SELF_TITLE "SLPL00001"   // the sleepless app itself is never tracked
 #define SL_BEAT_SEC   30
 #define SL_TRACE      SL_DIR "/plugin_trace.log"
+#define SL_ALIVE      SL_DIR "/watcher_alive.txt"
+#define SL_SANDBOX    "/mnt/sandbox"
+#define SL_POLL_SEC   10
+#define SL_MAX_GAMES  16
 
 // FreeBSD open() flags, used with sceKernelOpen so tracing works even before libc is ready.
 #define SL_O_WRONLY 0x0001
 #define SL_O_APPEND 0x0008
 #define SL_O_CREAT  0x0200
+#define SL_O_RDONLY 0x0000
+#define SL_O_TRUNC  0x0400
+#define SL_O_DIRECTORY 0x20000
 
 // Test builds show a notification when tracking starts, so you can see it works.
 #ifndef SL_TEST_NOTIFY
@@ -39,7 +55,7 @@
 attr_public const char *g_pluginName    = "sleepless_tracker";
 attr_public const char *g_pluginDesc    = "sleepless playtime tracker";
 attr_public const char *g_pluginAuth    = "sleepless";
-attr_public uint32_t    g_pluginVersion = 0x00000001; // 0.01
+attr_public uint32_t    g_pluginVersion = 0x00000005; // 0.05
 
 static struct proc_info g_proc;
 static int32_t          g_user   = -1;
@@ -125,11 +141,265 @@ static void *beat_thread(void *arg)
     return NULL;
 }
 
+
+// ---------------------------------------------------------------------------
+// Watcher mode
+
+struct sl_dirent
+{
+    uint32_t d_fileno;
+    uint16_t d_reclen;
+    uint8_t  d_type;
+    uint8_t  d_namlen;
+    char     d_name[256];
+};
+
+struct sl_game
+{
+    char    title[16];
+    int32_t user;
+    time_t  start;
+    bool    seen;
+};
+
+static struct sl_game g_games[SL_MAX_GAMES];
+static volatile bool  g_watch = false;
+
+static int write_file(const char *path, const char *text)
+{
+    int fd = sceKernelOpen(path, SL_O_WRONLY | SL_O_CREAT | SL_O_TRUNC, 0777);
+    if (fd < 0)
+        return fd;
+    sceKernelWrite(fd, text, strlen(text));
+    sceKernelClose(fd);
+    return 0;
+}
+
+static int append_file(const char *path, const char *text)
+{
+    int fd = sceKernelOpen(path, SL_O_WRONLY | SL_O_CREAT | SL_O_APPEND, 0777);
+    if (fd < 0)
+        return fd;
+    sceKernelWrite(fd, text, strlen(text));
+    sceKernelClose(fd);
+    return 0;
+}
+
+// True if a watcher wrote its heartbeat in the last 90 seconds.
+static bool watcher_alive(void)
+{
+    char buf[64];
+    memset(buf, 0, sizeof(buf));
+    int fd = sceKernelOpen(SL_ALIVE, SL_O_RDONLY, 0);
+    if (fd < 0)
+        return false;
+    sceKernelRead(fd, buf, sizeof(buf) - 1);
+    sceKernelClose(fd);
+    long t = strtol(buf, NULL, 10);
+    long now = (long)time(NULL);
+    return t > 0 && now - t >= 0 && now - t < 90;
+}
+
+// Game folders in /mnt/sandbox look like CUSA11585_000. System apps
+// (NPXS...) and sleepless itself are skipped.
+static bool game_folder(const char *name, char *title_out)
+{
+    if (strlen(name) < 9)
+        return false;
+    for (int i = 0; i < 4; i++)
+        if (name[i] < 'A' || name[i] > 'Z')
+            return false;
+    for (int i = 4; i < 9; i++)
+        if (name[i] < '0' || name[i] > '9')
+            return false;
+    if (name[9] != '\0' && name[9] != '_')
+        return false;
+    if (strncmp(name, "NPXS", 4) == 0 || strncmp(name, SL_SELF_TITLE, 9) == 0)
+        return false;
+    memcpy(title_out, name, 9);
+    title_out[9] = '\0';
+    return true;
+}
+
+static int32_t current_user(void)
+{
+    int32_t u = -1;
+    if (sceUserServiceGetForegroundUser(&u) < 0)
+        u = -1;
+    return u;
+}
+
+static void game_started(const char *title)
+{
+    for (int i = 0; i < SL_MAX_GAMES; i++)
+    {
+        if (g_games[i].title[0] != '\0')
+            continue;
+        snprintf(g_games[i].title, sizeof(g_games[i].title), "%s", title);
+        g_games[i].user = current_user();
+        g_games[i].start = time(NULL);
+        g_games[i].seen = true;
+        char line[160];
+        // START|unix time|title id|user id|version|process name
+        snprintf(line, sizeof(line), "START|%ld|%s|%08x|-|watcher\n", (long)g_games[i].start, title, (uint32_t)g_games[i].user);
+        append_file(SL_LOG, line);
+        trace("watcher: %s started, user %08x", title, (uint32_t)g_games[i].user);
+#if SL_TEST_NOTIFY
+        char msg[96];
+        snprintf(msg, sizeof(msg), "sleepless is tracking %s", title);
+        notify(msg);
+#endif
+        return;
+    }
+    trace("watcher: no free slot for %s", title);
+}
+
+static void game_ended(struct sl_game *g)
+{
+    time_t now = time(NULL);
+    char line[160];
+    // END|unix time|title id|user id|seconds played
+    snprintf(line, sizeof(line), "END|%ld|%s|%08x|%ld\n", (long)now, g->title, (uint32_t)g->user, (long)(now - g->start));
+    append_file(SL_LOG, line);
+    trace("watcher: %s ended after %ld s", g->title, (long)(now - g->start));
+    char path[128];
+    snprintf(path, sizeof(path), SL_LIVE_DIR "/%s.txt", g->title);
+    sceKernelUnlink(path);
+    memset(g, 0, sizeof(*g));
+}
+
+// One look at /mnt/sandbox. Returns the number of entries read, or a negative error.
+static int scan_sandbox(int pass)
+{
+    int fd = sceKernelOpen(SL_SANDBOX, SL_O_RDONLY | SL_O_DIRECTORY, 0);
+    if (fd < 0)
+        return fd;
+    for (int i = 0; i < SL_MAX_GAMES; i++)
+        g_games[i].seen = false;
+
+    char buf[4096];
+    int entries = 0;
+    char listing[512] = "";
+    for (;;)
+    {
+        int n = sceKernelGetdents(fd, buf, sizeof(buf));
+        if (n <= 0)
+            break;
+        for (int off = 0; off < n;)
+        {
+            struct sl_dirent *d = (struct sl_dirent *)(buf + off);
+            if (d->d_reclen == 0)
+                break;
+            off += d->d_reclen;
+            if (d->d_fileno == 0 || d->d_name[0] == '.')
+                continue;
+            entries++;
+            if (pass < 3 && strlen(listing) + strlen(d->d_name) + 2 < sizeof(listing))
+            {
+                strcat(listing, d->d_name);
+                strcat(listing, " ");
+            }
+            char title[16];
+            if (!game_folder(d->d_name, title))
+                continue;
+            bool known = false;
+            for (int i = 0; i < SL_MAX_GAMES; i++)
+                if (strcmp(g_games[i].title, title) == 0)
+                {
+                    g_games[i].seen = true;
+                    known = true;
+                }
+            if (!known)
+                game_started(title);
+        }
+    }
+    sceKernelClose(fd);
+    if (pass < 3)
+        trace("watcher: pass %d sees: %s", pass, listing);
+
+    for (int i = 0; i < SL_MAX_GAMES; i++)
+        if (g_games[i].title[0] != '\0' && !g_games[i].seen)
+            game_ended(&g_games[i]);
+    return entries;
+}
+
+static void *watch_thread(void *arg)
+{
+    (void)arg;
+    trace("watcher: thread running");
+    sceKernelMkdir(SL_DIR, 0777);
+    sceKernelMkdir(SL_LIVE_DIR, 0777);
+    int pass = 0;
+    int beat = 0;
+    while (g_watch)
+    {
+        int r = scan_sandbox(pass);
+        if (r < 0 && pass < 3)
+            trace("watcher: could not open " SL_SANDBOX " (%d)", r);
+
+        char text[160];
+        snprintf(text, sizeof(text), "%ld|%d\n", (long)time(NULL), pass);
+        write_file(SL_ALIVE, text);
+
+        if (beat <= 0)
+        {
+            for (int i = 0; i < SL_MAX_GAMES; i++)
+            {
+                if (g_games[i].title[0] == '\0')
+                    continue;
+                char path[128];
+                snprintf(path, sizeof(path), SL_LIVE_DIR "/%s.txt", g_games[i].title);
+                // titleid|user|start|last
+                snprintf(text, sizeof(text), "%s|%08x|%ld|%ld\n", g_games[i].title, (uint32_t)g_games[i].user, (long)g_games[i].start, (long)time(NULL));
+                write_file(path, text);
+            }
+            beat = SL_BEAT_SEC / SL_POLL_SEC;
+        }
+        beat--;
+        pass++;
+        sceKernelUsleep(SL_POLL_SEC * 1000000);
+    }
+    return NULL;
+}
+
+static void start_watcher(void)
+{
+    if (watcher_alive())
+    {
+        trace("watcher: another watcher is already running, not starting a second one");
+        return;
+    }
+    // Claim the heartbeat at once so a second load right after this one backs off.
+    char text[64];
+    snprintf(text, sizeof(text), "%ld|start\n", (long)time(NULL));
+    write_file(SL_ALIVE, text);
+
+    memset(g_games, 0, sizeof(g_games));
+    g_watch = true;
+    OrbisPthread thread;
+    int tr = scePthreadCreate(&thread, NULL, watch_thread, NULL, "sleepless_watch");
+    trace("watcher: thread %s (%d)", tr == 0 ? "created" : "FAILED", tr);
+    if (tr != 0)
+    {
+        g_watch = false;
+        sceKernelUnlink(SL_ALIVE);
+        return;
+    }
+#if SL_TEST_NOTIFY
+    notify("sleepless is watching for games until the next restart");
+#endif
+}
+
 int32_t attr_public plugin_load(int32_t argc, const char *argv[])
 {
     (void)argc;
     (void)argv;
     trace("plugin_load: start, time %ld", (long)time(NULL));
+    if (watcher_alive())
+    {
+        trace("plugin_load: the watcher is running, so it tracks this game instead");
+        return 0;
+    }
     memset(&g_proc, 0, sizeof(g_proc));
     int pi = sys_sdk_proc_info(&g_proc);
     g_proc.titleid[sizeof(g_proc.titleid) - 1] = '\0';
@@ -209,14 +479,21 @@ int32_t attr_public plugin_unload(int32_t argc, const char *argv[])
 
 int32_t attr_module_hidden module_start(int64_t argc, const void *args)
 {
-    trace("module_start: GoldHEN loaded the plugin");
-#if SL_TEST_NOTIFY
-    notify("sleepless plugin loaded");
-#endif
+    struct proc_info me;
+    memset(&me, 0, sizeof(me));
+    int pi = sys_sdk_proc_info(&me);
+    me.name[sizeof(me.name) - 1] = '\0';
+    me.titleid[sizeof(me.titleid) - 1] = '\0';
+    trace("module_start: loaded into '%s' (title '%s', proc_info %d, time %ld)", me.name, me.titleid, pi, (long)time(NULL));
+    // Inside a game, GoldHEN's plugin loader calls plugin_load next.
+    // Anywhere else, sleepless injected us into a system process: watch from here.
+    if (pi == 0 && strcmp(me.name, "eboot.bin") != 0)
+        start_watcher();
     return 0;
 }
 
 int32_t attr_module_hidden module_stop(int64_t argc, const void *args)
 {
+    g_watch = false;
     return 0;
 }

@@ -1,9 +1,11 @@
-// sleepless test build 0.04
+// sleepless test build 0.05
 //
-// This first build has no screen of its own. When you open it, it:
-//   1. installs the tracker plugin into GoldHEN (and backs up plugins.ini first),
-//   2. copies diagnostic files to a USB drive, if one is plugged in,
-//   3. reports what happened with PS4 notifications and a report.txt.
+// This build has no screen of its own yet. When you open it, it:
+//   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
+//   2. arms the tracker: asks GoldHEN to load it into the PS4 home screen
+//      process, where it watches which games run until the next restart,
+//   3. copies diagnostic files to a USB drive, if one is plugged in,
+//   4. reports what happened with PS4 notifications and a report.txt.
 // Then it waits; close it with the PS button.
 
 #include <stdio.h>
@@ -19,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.04 (test)"
+#define SL_VERSION      "0.05 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -32,6 +34,7 @@
 #define PRX_DST         GH_PLUGIN_DIR "/" PRX_NAME
 #define INI_LINE        PRX_DST
 #define DIAG_NAME       "sleepless-diagnostics"
+#define SL_ALIVE        SL_DIR "/watcher_alive.txt"
 
 // ---------------------------------------------------------------------------
 // GoldHEN SDK call, copied from the GoldHEN Plugin SDK (MIT licence).
@@ -71,8 +74,16 @@ __asm__(
     "  movq $0xFFFFFFFFFFFFFFFF, %rdx\n"
     "  retq\n");
 
-#define GOLDHEN_SDK_CMD_VERSION   0
-#define GOLDHEN_SDK_CMD_JAILBREAK 2
+#define GOLDHEN_SDK_CMD_VERSION          0
+#define GOLDHEN_SDK_CMD_JAILBREAK        2
+#define GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD 6
+
+struct proc_prx_load
+{
+    char process_name[32];
+    char prx_path[100];
+    uint64_t res;
+} __attribute__((packed));
 
 // ---------------------------------------------------------------------------
 // Report: everything that happens is written here and, at the end, to USB.
@@ -640,6 +651,70 @@ static int diagnostics(const char *usb)
     return 0;
 }
 
+
+// ---------------------------------------------------------------------------
+// Arming: load the tracker into a system process so it can watch games.
+
+// Seconds since the watcher last wrote its heartbeat, or -1 if there is none.
+static long watcher_age(void)
+{
+    char *t = read_text(SL_ALIVE, NULL);
+    if (!t)
+        return -1;
+    long when = strtol(t, NULL, 10);
+    free(t);
+    if (when <= 0)
+        return -1;
+    return (long)time(NULL) - when;
+}
+
+static int arm_one(const char *process)
+{
+    struct proc_prx_load args;
+    memset(&args, 0, sizeof(args));
+    strncpy(args.process_name, process, sizeof(args.process_name) - 1);
+    strncpy(args.prx_path, PRX_DST, sizeof(args.prx_path) - 1);
+    int ret = sl_syscall(500, GOLDHEN_SDK_CMD_PROCESS_PRX_LOAD, &args);
+    report("  load into %s: call %d, result %lld (0x%llx)\n", process, ret, (long long)(int64_t)args.res, (unsigned long long)args.res);
+    if (ret != 0 || (int64_t)args.res < 0)
+        return -1;
+    // Give the watcher a moment to write its first heartbeat.
+    for (int i = 0; i < 15; i++)
+    {
+        sceKernelUsleep(1000000);
+        long age = watcher_age();
+        if (age >= 0 && age < 30)
+        {
+            report("  watcher heartbeat seen after %d s\n", i + 1);
+            return 0;
+        }
+    }
+    report("  loaded, but no watcher heartbeat after 15 s\n");
+    return -2;
+}
+
+// Returns 0 when armed now, 1 when it was already armed, negative on failure.
+static int arm_tracker(void)
+{
+    report("\n== Arming the tracker ==\n");
+    long age = watcher_age();
+    report("  last watcher heartbeat: %ld s ago (-1 = never)\n", age);
+    if (age >= 0 && age < 60)
+    {
+        report("  already armed since this boot, nothing to do\n");
+        return 1;
+    }
+    if (!file_exists(PRX_DST))
+    {
+        report("  %s is missing, cannot arm\n", PRX_DST);
+        return -3;
+    }
+    int r = arm_one("SceShellCore");
+    if (r == -1)
+        r = arm_one("SceShellUI");
+    return r;
+}
+
 // ---------------------------------------------------------------------------
 
 int main(void)
@@ -669,10 +744,20 @@ int main(void)
 
     make_dirs(SL_DIR);
     int plug = install_plugin();
-    if (plug == 0)
-        notify("Tracker installed. It starts with the next game you open.");
-    else
+    if (plug != 0)
         notify("Tracker install failed. Details are in the USB report.");
+    else
+    {
+        int armed = arm_tracker();
+        if (armed == 1)
+            notify("sleepless is already tracking since this restart.");
+        else if (armed == 0)
+            notify("sleepless is armed and tracking games until the next restart.");
+        else if (armed == -2)
+            notify("Tracker loaded but did not report in. Details are in the USB report.");
+        else
+            notify("Arming the tracker failed (%d). Details are in the USB report.", armed);
+    }
 
     char usb[32];
     if (find_usb(usb, sizeof(usb)))
