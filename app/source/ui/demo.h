@@ -65,6 +65,11 @@ const sl_demo_game *sl_demo_games(void);            // G_COUNT entries, by key
 const sl_demo_game *sl_demo_game_by_name(const char *name);
 // Minutes and sessions per game over the last `range` days (7, 14, 30, 90 or 365).
 void sl_demo_breakdown(sl_profile p, int range, sl_ms out[G_COUNT]);
+// One play session on a given day: which game, when it started (minutes after
+// midnight) and how long it lasted.
+typedef struct { sl_game_key game; int start, mins; } sl_session;
+// The sessions behind a calendar day, in time order. Returns how many (at most max).
+int  sl_demo_day_sessions(sl_profile p, int day, sl_session *out, int max);
 int  sl_demo_current_streak(const sl_day *days);
 int  sl_demo_longest_streak(const sl_day *days);
 const char *sl_demo_last_played(const sl_demo_game *g, sl_profile p);

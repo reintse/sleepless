@@ -23,6 +23,8 @@
 #define SL_C_RAISED_BORDER  SL_RGB(35, 57, 106)
 #define SL_C_ROW_SELECTED   SL_RGB(22, 41, 90)
 #define SL_C_FOCUS          SL_RGB(156, 196, 255)   // focus ring, links, active dots
+#define SL_C_FOCUS_RING     SL_RGB(240, 246, 255)   // controller highlight, brighter than any "selected" look
+#define SL_C_SELECTED_EDGE  SL_RGB(45, 74, 133)     // border of a selected item that is not highlighted
 #define SL_C_FOCUS_GLOW     SL_RGBA(76, 141, 255, 89)   // rgba(76,141,255,.35)
 #define SL_C_DOT_IDLE       SL_RGB(45, 74, 133)
 #define SL_C_AVATAR         SL_RGB(45, 91, 176)

@@ -275,3 +275,70 @@ void sl_demo_icon(const char *name, const char **initials, unsigned *bg, unsigne
     *bg = 0x2a3142;
     *fg = 0xc3cbd8;
 }
+
+// Splits a calendar day into sessions. The demo days only have totals, so the
+// games come from that period's breakdown and the times are made up, but they
+// always add up to the day's minutes and session count.
+int sl_demo_day_sessions(sl_profile p, int day, sl_session *out, int max)
+{
+    const sl_day *d = &sl_demo_days(p)[day];
+    int n = d->sessions < max ? d->sessions : max;
+    if (n <= 0 || d->mins <= 0)
+        return 0;
+    int ago = SL_DAYS - 1 - day;
+    int range = ago < 7 ? 7 : ago < 14 ? 14 : ago < 30 ? 30 : ago < 90 ? 90 : 365;
+    sl_ms win[G_COUNT];
+    sl_demo_breakdown(p, range, win);
+    int total = 0;
+    for (int g = 0; g < G_COUNT; g++)
+        total += win[g].m;
+
+    int weight[32], wsum = 0;
+    for (int k = 0; k < n; k++)
+    {
+        unsigned h = (unsigned)(day * 2654435761u) ^ (unsigned)(k * 40503u + 7u);
+        h ^= h >> 13;
+        h *= 0x5bd1e995u;
+        h ^= h >> 15;
+        // Game: weighted by its share of the period.
+        int pick = G_BB;
+        if (total > 0)
+        {
+            int r = (int)(h % (unsigned)total);
+            for (int g = 0; g < G_COUNT; g++)
+            {
+                if (r < win[g].m) { pick = g; break; }
+                r -= win[g].m;
+            }
+        }
+        out[k].game = (sl_game_key)pick;
+        weight[k] = 2 + (int)((h >> 8) % 5);
+        wsum += weight[k];
+    }
+    // Lengths share the day's minutes; starts follow each other with breaks.
+    int left = d->mins;
+    int dow = day % 7;      // day 0 is a Monday
+    int t = (dow >= 5 ? 12 * 60 : 17 * 60) + (day % 4) * 15;
+    for (int k = 0; k < n; k++)
+    {
+        int m = k == n - 1 ? left : d->mins * weight[k] / wsum;
+        if (m < 1)
+            m = 1;
+        left -= m;
+        out[k].mins = m;
+        out[k].start = t;
+        t += m + 20 + (day * 7 + k * 11) % 40;
+    }
+    // If the evening runs past midnight, start earlier.
+    int end = out[n - 1].start + out[n - 1].mins;
+    if (end > 23 * 60 + 50)
+    {
+        int shift = end - (23 * 60 + 50);
+        for (int k = 0; k < n; k++)
+            out[k].start -= shift;
+        if (out[0].start < 8 * 60)      // a very long day: start at 8:00 and keep it
+            for (int k = 0, s = out[0].start; k < n; k++)
+                out[k].start += 8 * 60 - s;
+    }
+    return n;
+}

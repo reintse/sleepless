@@ -215,9 +215,11 @@ static void draw_games(sl_app *a, sl_ui *ui)
         float x = 71, y = 408 + 96 * i, w = 741;
         if (i == a->tro.sel)
         {
-            sl_glow_rrect(c, x, y, w, 90, 18, 18, SL_C_FOCUS_GLOW);
             sl_fill_rrect(c, x, y, w, 90, 18, SL_C_ROW_SELECTED);
-            sl_stroke_rrect(c, x, y, w, 90, 18, 2, SL_C_FOCUS);
+            if (sl_ui_is_focus(ui, ID_GAME0 + i))
+                sl_draw_focus(c, x, y, w, 90, 18, 3);
+            else
+                sl_stroke_rrect(c, x, y, w, 90, 18, 2, SL_C_SELECTED_EDGE);
         }
         int tx = 149;
         if (a->set.t[ST_ICONS])

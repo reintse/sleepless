@@ -216,9 +216,13 @@ static void draw_calendar(sl_app *a, sl_ui *ui)
         sl_fill_rrect(c, 345 + (i / 7) * 22, 360 + (i % 7) * 22, 18, 18, 5, k_cal[days[i].level]);
     int hx = 345 + (a->lib.hi / 7) * 22, hy = 360 + (a->lib.hi % 7) * 22;
     if (sl_ui_is_focus(ui, ID_CAL))
-        sl_draw_focus(c, hx - 3, hy - 3, 24, 24, 8, 2);
+    {
+        // A dark gap first, so the ring stands out even next to bright days.
+        sl_stroke_rrect(c, hx - 3, hy - 3, 24, 24, 7, 3, SL_C_BG);
+        sl_draw_focus(c, hx - 6, hy - 6, 30, 30, 10, 3);
+    }
     else
-        sl_stroke_rrect(c, hx - 3, hy - 3, 24, 24, 8, 2, SL_C_TEXT_BRIGHT);
+        sl_stroke_rrect(c, hx - 2, hy - 2, 22, 22, 7, 1.5f, SL_C_TEXT_MUTED);
     sl_ui_add(ui, ID_CAL, 345, 360, (SL_DAYS / 7 + 1) * 22 - 4, 7 * 22 - 4);
 }
 
@@ -231,9 +235,11 @@ static void draw_row(sl_app *a, sl_ui *ui, const shown_list *L, int pos, int y)
     const sl_demo_game *g = L->g[pos];
     if (g->key == (sl_game_key)a->lib.sel)
     {
-        sl_glow_rrect(c, ROW_X, y, ROW_W, 62, SL_RADIUS_ROW, 18, SL_C_FOCUS_GLOW);
         sl_fill_rrect(c, ROW_X, y, ROW_W, 62, SL_RADIUS_ROW, SL_C_ROW_SELECTED);
-        sl_stroke_rrect(c, ROW_X, y, ROW_W, 62, SL_RADIUS_ROW, 2, SL_C_FOCUS);
+        if (sl_ui_is_focus(ui, ID_ROW0 + pos))
+            sl_draw_focus(c, ROW_X, y, ROW_W, 62, SL_RADIUS_ROW, 3);
+        else
+            sl_stroke_rrect(c, ROW_X, y, ROW_W, 62, SL_RADIUS_ROW, 2, SL_C_SELECTED_EDGE);
     }
     int icons = a->set.t[ST_ICONS];
     if (icons)
@@ -384,6 +390,71 @@ static void draw_details(sl_app *a, sl_ui *ui, const sl_demo_game *g, const show
     }
 }
 
+static void clock_text(const sl_app *a, int mins, char *out, int n)
+{
+    int h = (mins / 60) % 24, m = mins % 60;
+    if (a->set.s[SS_CLOCK] == 1)
+        snprintf(out, (size_t)n, "%d:%02d %s", (h + 11) % 12 + 1, m, h < 12 ? "AM" : "PM");
+    else
+        snprintf(out, (size_t)n, "%02d:%02d", h, m);
+}
+
+// While the calendar is highlighted, the details panel shows that day.
+static void draw_day(sl_app *a, sl_ui *ui)
+{
+    sl_canvas *c = ui->c;
+    sl_draw_panel(c, 958, 549, 906, 461);
+    const int x = 985;
+    const sl_day *d = &sl_demo_days(a->profile)[a->lib.hi];
+    char label[48], sub[64], t[16];
+    sl_demo_day_label(a->lib.hi, label, sizeof(label));
+    if (a->lib.hi == SL_DAYS - 1)
+        strncat(label, " (today)", sizeof(label) - strlen(label) - 1);
+    sl_draw_text(c, SL_FONT_LIGHT, 28, x, 572, SL_ALIGN_LEFT, SL_C_TEXT, label);
+    if (!d->mins)
+    {
+        sl_draw_text(c, SL_FONT_REGULAR, 17, x, 622, SL_ALIGN_LEFT, SL_C_TEXT_MUTED,
+                     a->profile == SL_PROFILE_ALL ? "Nobody played on this day." : "No play on this day.");
+        return;
+    }
+    sl_format_minutes(t, sizeof(t), d->mins);
+    snprintf(sub, sizeof(sub), "%s played " DOT " %d session%s", t, d->sessions, d->sessions == 1 ? "" : "s");
+    sl_draw_text(c, SL_FONT_REGULAR, 16, x, 614, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, sub);
+
+    sl_session ses[16];
+    int n = sl_demo_day_sessions(a->profile, a->lib.hi, ses, 16);
+    int shown = n > 6 ? 5 : n;
+    for (int i = 0; i < shown; i++)
+    {
+        const sl_demo_game *g = &sl_demo_games()[ses[i].game];
+        float y = 652 + i * 52;
+        sl_fill_rrect(c, x, y, 852, 44, 14, SL_C_RAISED);
+        int tx = x + 14;
+        if (a->set.t[ST_ICONS])
+        {
+            sl_draw_game_icon2(c, g->name, x + 8, y + 6, 32, 9, 12);
+            tx = x + 52;
+        }
+        char from[16], to[16], span[40], len[16];
+        clock_text(a, ses[i].start, from, sizeof(from));
+        clock_text(a, ses[i].start + ses[i].mins, to, sizeof(to));
+        snprintf(span, sizeof(span), "%s \xE2\x80\x93 %s", from, to);
+        if (ses[i].mins >= 60)
+            snprintf(len, sizeof(len), "%dh %02dm", ses[i].mins / 60, ses[i].mins % 60);
+        else
+            snprintf(len, sizeof(len), "%dm", ses[i].mins);
+        sl_draw_text_fit(c, SL_FONT_SEMIBOLD, 17, tx, y + 10, 420, SL_C_TEXT, g->name);
+        sl_draw_text(c, SL_FONT_REGULAR, 15, x + 700, y + 12, SL_ALIGN_RIGHT, SL_C_TEXT_MUTED, span);
+        sl_draw_text(c, SL_FONT_SEMIBOLD, 17, x + 836, y + 10, SL_ALIGN_RIGHT, SL_C_TEXT, len);
+    }
+    if (n > shown)
+    {
+        char more[48];
+        snprintf(more, sizeof(more), "and %d more session%s", n - shown, n - shown == 1 ? "" : "s");
+        sl_draw_text(c, SL_FONT_REGULAR, 15, x, 652 + shown * 52 + 6, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, more);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Popups
 
@@ -528,7 +599,10 @@ void sl_library_draw(sl_app *a, sl_ui *ui)
     draw_header(a, ui);
     draw_calendar(a, ui);
     draw_list(a, ui, &L);
-    draw_details(a, ui, &sl_demo_games()[a->lib.sel], &L);
+    if (sl_ui_is_focus(ui, ID_CAL))
+        draw_day(a, ui);
+    else
+        draw_details(a, ui, &sl_demo_games()[a->lib.sel], &L);
 
     static const sl_glyph g[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE };
     static const char *const labels[] = { "Select", "Back", "Game options" };

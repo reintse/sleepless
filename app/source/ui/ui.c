@@ -102,8 +102,17 @@ int sl_ui_move(sl_ui *ui, sl_input dir)
 
 void sl_draw_focus(sl_canvas *c, float x, float y, float w, float h, float r, float t)
 {
-    sl_glow_rrect(c, x, y, w, h, r, 18, SL_RGBA(76, 141, 255, 77));
-    sl_stroke_rrect(c, x, y, w, h, r, t, SL_C_FOCUS);
+    // One look for the controller highlight everywhere: a strong glow and a
+    // thick near-white ring. Selected items use a dim border instead, so the
+    // highlight is never confused with them.
+    (void)t;
+    sl_glow_rrect(c, x, y, w, h, r, 22, SL_RGBA(90, 155, 255, 150));
+    sl_stroke_rrect(c, x, y, w, h, r, 3, SL_C_FOCUS_RING);
+}
+
+void sl_draw_focus_around(sl_canvas *c, float x, float y, float w, float h, float r)
+{
+    sl_draw_focus(c, x - 4, y - 4, w + 8, h + 8, r + 4, 3);
 }
 
 void sl_draw_bar(sl_canvas *c, float x, float y, float w, float h, float r, float f,
@@ -386,10 +395,10 @@ int sl_w_chip(sl_ui *ui, int id, float x, float y, float w, float h, sl_glyph g,
     if (w <= 0)
         w = 9 + gw + (gw ? 8 : 9) + tw + 15;
     int focus = sl_ui_is_focus(ui, id);
-    if (focus)
-        sl_glow_rrect(c, x, y, w, h, h / 2, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, h, h / 2, SL_C_RAISED);
-    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, focus ? SL_C_FOCUS : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, h, h / 2);
     float gx = x + (g == SL_GLYPH_R1 ? 9 : 18);
     sl_draw_glyph(c, g, gx, y + (h - 22) / 2);
     int lh = sl_line_height(SL_FONT_REGULAR, font_px);
@@ -405,10 +414,10 @@ int sl_w_pill(sl_ui *ui, int id, float x, float y, const char *text, int on)
     sl_font_id f = on ? SL_FONT_SEMIBOLD : SL_FONT_REGULAR;
     int w = sl_text_width(f, 16, text) + 42, h = 40;
     int focus = sl_ui_is_focus(ui, id);
-    if (focus)
-        sl_glow_rrect(c, x, y, w, h, 20, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, h, 20, on ? SL_C_TAB_ACTIVE_BG : SL_C_RAISED);
-    sl_stroke_rrect(c, x, y, w, h, 20, focus ? 2 : 1, focus ? SL_C_FOCUS : on ? SL_C_TAB_ACTIVE_BG : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, x, y, w, h, 20, 1, on ? SL_C_TAB_ACTIVE_BG : SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, h, 20);
     sl_draw_text(c, f, 16, x + 21, y + 9, SL_ALIGN_LEFT, on ? SL_C_TEXT_ON_LIGHT : SL_C_TEXT_SOFT, text);
     sl_ui_add(ui, id, x, y, w, h);
     return w;
@@ -418,10 +427,10 @@ void sl_w_select(sl_ui *ui, int id, float x, float y, float w, float h, const ch
 {
     sl_canvas *c = ui->c;
     int focus = sl_ui_is_focus(ui, id);
-    if (focus)
-        sl_glow_rrect(c, x, y, w, h, h / 2, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, h, h / 2, SL_C_RAISED);
-    sl_stroke_rrect(c, x, y, w, h, h / 2, focus ? 2 : 1, focus ? SL_C_FOCUS : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, h, h / 2);
     float tx = x + 17;
     if (label && *label)
     {

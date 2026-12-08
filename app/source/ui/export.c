@@ -65,11 +65,11 @@ static void draw_target(sl_app *a, sl_ui *ui, int i)
     sl_canvas *c = ui->c;
     float x = 606, y = 280 + 94 * i, w = 654, h = 82;
     int on = a->exp.target[i], focus = sl_ui_is_focus(ui, ID_TARGET0 + i);
-    if (focus)
-        sl_draw_focus(c, x - 5, y - 5, w + 10, h + 10, 22, 2);
     sl_fill_rrect(c, x, y, w, h, 18, on ? SL_C_ROW_SELECTED : SL_RGB(16, 31, 64));
-    if (on)
-        sl_stroke_rrect(c, x, y, w, h, 18, 2, SL_C_FOCUS);
+    if (focus)
+        sl_draw_focus(c, x, y, w, h, 18, 3);
+    else if (on)
+        sl_stroke_rrect(c, x, y, w, h, 18, 2, SL_C_SELECTED_EDGE);
     if (on)
     {
         sl_fill_rrect(c, 626, y + 27, 28, 28, 9, SL_C_FOCUS);
@@ -150,10 +150,10 @@ void sl_export_draw(sl_app *a, sl_ui *ui)
         snprintf(label, sizeof(label), "Nothing to export");
     float bx = 1334, by = 925, bw = 503, bh = 62;
     int focus = sl_ui_is_focus(ui, ID_RUN);
-    if (focus)
-        sl_glow_rrect(c, bx, by, bw, bh, bh / 2, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, bx, by, bw, bh, bh / 2, n ? SL_C_TEXT : SL_C_RAISED);
-    sl_stroke_rrect(c, bx, by, bw, bh, bh / 2, focus ? 2 : 1, focus ? SL_C_FOCUS : n ? SL_C_TEXT : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, bx, by, bw, bh, bh / 2, 1, n ? SL_C_TEXT : SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, bx, by, bw, bh, bh / 2);
     int tw = sl_text_width(SL_FONT_SEMIBOLD, 20, label);
     float gx = bx + (bw - (22 + 10 + tw)) / 2;
     if (n)

@@ -49,6 +49,8 @@ typedef enum { SL_GLYPH_NONE, SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_TRIANGLE
 void sl_draw_glyph(sl_canvas *c, sl_glyph g, float x, float y);
 // The focus look from the mockup: light blue border and a soft glow.
 void sl_draw_focus(sl_canvas *c, float x, float y, float w, float h, float r, float t);
+// The same highlight drawn 4 px outside a box.
+void sl_draw_focus_around(sl_canvas *c, float x, float y, float w, float h, float r);
 // Icon from an SVG path ("M8 4h8v5a4 4 0 0 1-8 0z"), drawn with round caps
 // and joins. The path is in a box of `view` units, drawn `size` px wide at (x, y).
 void sl_draw_icon(sl_canvas *c, const char *path, float x, float y, float size, float view,

@@ -133,10 +133,10 @@ static float chip(sl_ui *ui, int id, float right, float y, sl_glyph g, const cha
     sl_canvas *c = ui->c;
     float w = sl_text_width(SL_FONT_REGULAR, 16, text) + 56, x = right - w, h = 36;
     int focus = sl_ui_is_focus(ui, id);
-    if (focus)
-        sl_glow_rrect(c, x, y, w, h, h / 2, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, h, h / 2, SL_C_RAISED);
-    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, focus ? SL_C_FOCUS : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, h, h / 2);
     sl_draw_glyph(c, g, x + 9, y + 7);
     sl_draw_text(c, SL_FONT_REGULAR, 16, x + 39, y + 7, SL_ALIGN_LEFT, SL_C_TEXT, text);
     sl_ui_add(ui, id, x, y, w, h);
@@ -256,9 +256,8 @@ static void draw_largest(sl_app *a, sl_ui *ui)
         float y = 444 + 68 * i;
         if (sl_ui_is_focus(ui, ID_BIG0 + i))
         {
-            sl_glow_rrect(c, 1155, y - 8, 694, 60, 14, 18, SL_C_FOCUS_GLOW);
             sl_fill_rrect(c, 1155, y - 8, 694, 60, 14, SL_C_ROW_SELECTED);
-            sl_stroke_rrect(c, 1155, y - 8, 694, 60, 14, 2, SL_C_FOCUS);
+            sl_draw_focus(c, 1155, y - 8, 694, 60, 14, 3);
         }
         int tx = 1167;
         if (a->set.t[ST_ICONS])

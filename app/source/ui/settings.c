@@ -152,10 +152,10 @@ static void action_button(sl_ui *ui, int id, float right, float y, const char *t
     sl_canvas *c = ui->c;
     float w = sl_text_width(SL_FONT_SEMIBOLD, 16, text) + 42, x = right - w, h = 44;
     int focus = sl_ui_is_focus(ui, id);
-    if (focus)
-        sl_glow_rrect(c, x, y, w, h, h / 2, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, h, h / 2, danger ? SL_RGB(58, 24, 32) : SL_C_RAISED);
-    sl_stroke_rrect(c, x, y, w, h, h / 2, focus ? 2 : 1, focus ? SL_C_FOCUS : danger ? SL_RGB(106, 42, 54) : SL_C_RAISED_BORDER);
+    sl_stroke_rrect(c, x, y, w, h, h / 2, 1, danger ? SL_RGB(106, 42, 54) : SL_C_RAISED_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, h, h / 2);
     sl_draw_text(c, SL_FONT_SEMIBOLD, 16, x + 21, y + 11, SL_ALIGN_LEFT, danger ? SL_RGB(240, 160, 168) : SL_C_TEXT, text);
     sl_ui_add(ui, id, x, y, w, h);
 }
@@ -192,9 +192,11 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
         float y = 228 + 81 * i;
         if (i == a->set.cat)
         {
-            sl_glow_rrect(c, 71, y, 380, 75, 18, 18, SL_C_FOCUS_GLOW);
             sl_fill_rrect(c, 71, y, 380, 75, 18, SL_C_ROW_SELECTED);
-            sl_stroke_rrect(c, 71, y, 380, 75, 18, 2, SL_C_FOCUS);
+            if (sl_ui_is_focus(ui, ID_CAT0 + i))
+                sl_draw_focus(c, 71, y, 380, 75, 18, 3);
+            else
+                sl_stroke_rrect(c, 71, y, 380, 75, 18, 2, SL_C_SELECTED_EDGE);
         }
         sl_draw_text(c, SL_FONT_SEMIBOLD, 18, 91, y + 14, SL_ALIGN_LEFT, SL_C_TEXT, k_cats[i].name);
         sl_draw_text(c, SL_FONT_REGULAR, 14, 91, y + 41, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, k_cats[i].sub);
@@ -218,6 +220,11 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
         if (w->desc)
             sl_draw_text(c, SL_FONT_REGULAR, 15, 535, y + 41, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, w->desc);
         int id = ID_ROW0 + i;
+        // The highlight goes around the whole row, so it is easy to spot;
+        // the control itself is drawn plain.
+        int row_focus = ui->focus == id, saved = ui->focus;
+        if (row_focus)
+            ui->focus = -1;
         switch (w->kind)
         {
         case R_TOGGLE:
@@ -238,6 +245,11 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
         case R_INFO:
             sl_draw_text(c, SL_FONT_REGULAR, 17, 1815, y + (h - 24) / 2, SL_ALIGN_RIGHT, SL_C_TEXT, w->value);
             break;
+        }
+        if (row_focus)
+        {
+            ui->focus = saved;
+            sl_draw_focus(c, 517, y, 1316, h, 18, 3);
         }
         y += h + 10;
     }

@@ -1,6 +1,7 @@
 // Shared screen pieces. Positions are the mockup's, in 1920 x 1080 pixels.
 
 #include "chrome.h"
+#include "ui.h"
 #include "font.h"
 #include "theme.h"
 
@@ -63,10 +64,10 @@ void sl_draw_panel(sl_canvas *c, int x, int y, int w, int h)
 void sl_draw_tile(sl_canvas *c, int x, int y, int w, const char *label, const char *link,
                   const char *value, int dots, int active_dot, int focus)
 {
-    if (focus)
-        sl_glow_rrect(c, x, y, w, 108, SL_RADIUS_PANEL, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, x, y, w, 108, SL_RADIUS_PANEL, SL_C_PANEL);
-    sl_stroke_rrect(c, x, y, w, 108, SL_RADIUS_PANEL, 1, focus ? SL_C_FOCUS : SL_C_PANEL_BORDER);
+    sl_stroke_rrect(c, x, y, w, 108, SL_RADIUS_PANEL, 1, SL_C_PANEL_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, x, y, w, 108, SL_RADIUS_PANEL);
     sl_draw_text(c, SL_FONT_REGULAR, 15, x + 23, y + 13, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, label);
     if (link)
         sl_draw_text(c, SL_FONT_REGULAR, 14, x + w - 23, y + 14, SL_ALIGN_RIGHT, SL_C_LINK, link);

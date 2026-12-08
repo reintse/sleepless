@@ -116,10 +116,10 @@ static void draw_top_bar(sl_app *app, sl_ui *ui)
     int pill_w = 144;
     int pill_x = SL_SCREEN_W - SL_MARGIN_X - clock_w - 20 - pill_w;
     int focus = sl_ui_is_focus(ui, ID_USER);
-    if (focus)
-        sl_glow_rrect(c, pill_x, 31, pill_w, 50, 25, 18, SL_RGBA(76, 141, 255, 77));
     sl_fill_rrect(c, pill_x, 31, pill_w, 50, 25, SL_C_PANEL);
-    sl_stroke_rrect(c, pill_x, 31, pill_w, 50, 25, focus ? 2 : 1, focus ? SL_C_FOCUS : SL_C_PANEL_BORDER);
+    sl_stroke_rrect(c, pill_x, 31, pill_w, 50, 25, 1, SL_C_PANEL_BORDER);
+    if (focus)
+        sl_draw_focus_around(c, pill_x, 31, pill_w, 50, 25);
     static const uint32_t av[SL_PROFILE_COUNT] = { SL_HEX(0x2d5bb0), SL_HEX(0x5a3d8f), SL_HEX(0x2a3a5c) };
     static const char *const ini[SL_PROFILE_COUNT] = { "V", "G", "All" };
     sl_fill_circle(c, pill_x + 25, 56, 18, av[app->profile]);
@@ -182,7 +182,7 @@ static void draw_menu(sl_app *app, sl_ui *ui)
         if (focus)
         {
             sl_fill_rrect(c, x + 6, iy, w - 12, 46, 13, SL_C_ROW_SELECTED);
-            sl_stroke_rrect(c, x + 6, iy, w - 12, 46, 13, 2, SL_C_FOCUS);
+            sl_draw_focus(c, x + 6, iy, w - 12, 46, 13, 3);
         }
         if (i == m->selected)
             sl_draw_icon(c, "M5 12l5 5 9-10", x + 18, iy + 15, 16, 24, 3, SL_C_FOCUS);
