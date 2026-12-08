@@ -412,11 +412,7 @@ static void start_watcher(void)
         sceKernelUnlink(SL_ALIVE);
         return;
     }
-#if SL_TEST_NOTIFY
-    STEP("watcher: sending the notification");
-    notify("sleepless is watching for games until the next restart");
-    STEP("watcher: notification sent");
-#endif
+    // The sleepless app confirms arming itself, so no second notification here.
 }
 
 int32_t attr_public plugin_load(int32_t argc, const char *argv[])

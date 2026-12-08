@@ -1,4 +1,4 @@
-// sleepless test build 0.12
+// sleepless test build 0.13
 //
 // This build has no screen of its own yet. When you open it, it:
 //   1. copies the tracker into GoldHEN's plugins folder (backing up plugins.ini first),
@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
-#define SL_VERSION      "0.12 (test)"
+#define SL_VERSION      "0.13 (test)"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -292,155 +292,6 @@ static int load_prx(const char *path)
     return 0;
 }
 
-static int install_plugin(void)
-{
-    report("\n== Plugin install ==\n");
-    if (!g_prx && load_prx(PRX_SRC_ROOT) != 0)
-    {
-        report("  ERROR: could not read the plugin from the package (%s or %s)\n", PRX_SRC, PRX_SRC_ROOT);
-        return -1;
-    }
-    make_dirs(GH_PLUGIN_DIR);
-    make_dirs(SL_BACKUP_DIR);
-
-    if (write_text(PRX_DST, (const char *)g_prx, g_prx_len) != 0)
-    {
-        report("  ERROR: could not write plugin to %s\n", PRX_DST);
-        return -1;
-    }
-    report("  wrote plugin (%zu bytes) to %s\n", g_prx_len, PRX_DST);
-    make_dirs(SELF_DIR);
-    if (write_text(PRX_SELF, (const char *)g_prx, g_prx_len) == 0)
-        report("  wrote plugin to %s\n", PRX_SELF);
-    else
-        report("  could not write plugin to %s\n", PRX_SELF);
-
-    size_t len = 0;
-    char *ini = read_text(GH_INI, &len);
-    if (ini)
-    {
-        // Back up the original once, before sleepless ever changed it.
-        const char *bak = SL_BACKUP_DIR "/plugins.ini.original";
-        if (!file_exists(bak))
-        {
-            write_text(bak, ini, len);
-            report("  backed up plugins.ini to %s\n", bak);
-        }
-    }
-    else
-    {
-        // Record that there was no plugins.ini, so a later run never "backs up" sleepless's own file.
-        const char *bak = SL_BACKUP_DIR "/plugins.ini.original";
-        if (!file_exists(bak))
-        {
-            const char *none = "; plugins.ini did not exist before sleepless installed its tracker\n";
-            write_text(bak, none, strlen(none));
-        }
-        report("  plugins.ini did not exist, creating it\n");
-    }
-
-    // Make GoldHEN's plugin loader announce what it loads (a [settings] option it supports),
-    // and make sure the tracker is listed under [default].
-    int has_line = ini && strstr(ini, INI_LINE) != NULL;
-    int has_notify = ini && strstr(ini, "show_load_notification") != NULL;
-    if (has_line && has_notify)
-    {
-        report("  plugins.ini already loads the tracker and shows load notifications\n");
-        free(ini);
-        return 0;
-    }
-
-    size_t cap = len + 512;
-    char *out = malloc(cap);
-    if (!out)
-    {
-        free(ini);
-        return -1;
-    }
-    size_t o = 0;
-    const char *settings_hdr = "[settings]";
-    const char *notify_line = "show_load_notification=true\n";
-    char *src = ini ? ini : (char *)"";
-    size_t src_len = ini ? len : 0;
-
-    // 1. Settings: add the option under an existing [settings], or add the section at the top.
-    if (!has_notify)
-    {
-        char *sect = strstr(src, settings_hdr);
-        if (sect)
-        {
-            char *eol = strchr(sect, '\n');
-            size_t head = eol ? (size_t)(eol - src) + 1 : src_len;
-            memcpy(out, src, head);
-            o = head;
-            if (!eol)
-                out[o++] = '\n';
-            o += (size_t)snprintf(out + o, cap - o, "%s", notify_line);
-            memcpy(out + o, src + head, src_len - head);
-            o += src_len - head;
-        }
-        else
-        {
-            o += (size_t)snprintf(out + o, cap - o, "%s\n%s\n", settings_hdr, notify_line);
-            memcpy(out + o, src, src_len);
-            o += src_len;
-        }
-        report("  turned on GoldHEN's plugin load notification\n");
-    }
-    else
-    {
-        memcpy(out, src, src_len);
-        o = src_len;
-    }
-    out[o] = '\0';
-
-    // 2. Tracker line under [default].
-    if (!has_line)
-    {
-        char *tmp = malloc(cap);
-        if (!tmp)
-        {
-            free(out);
-            free(ini);
-            return -1;
-        }
-        size_t t = 0;
-        char *sect = strstr(out, "[default]");
-        if (sect)
-        {
-            char *eol = strchr(sect, '\n');
-            size_t head = eol ? (size_t)(eol - out) + 1 : o;
-            memcpy(tmp, out, head);
-            t = head;
-            if (!eol)
-                tmp[t++] = '\n';
-            t += (size_t)snprintf(tmp + t, cap - t, "%s\n", INI_LINE);
-            memcpy(tmp + t, out + head, o - head);
-            t += o - head;
-        }
-        else
-        {
-            memcpy(tmp, out, o);
-            t = o;
-            if (t && tmp[t - 1] != '\n')
-                tmp[t++] = '\n';
-            t += (size_t)snprintf(tmp + t, cap - t, "\n[default]\n%s\n", INI_LINE);
-        }
-        free(out);
-        out = tmp;
-        o = t;
-        report("  added the tracker to plugins.ini under [default]\n");
-    }
-
-    int ok = write_text(GH_INI, out, o);
-    if (ok != 0)
-        report("  ERROR: could not write plugins.ini\n");
-    else
-        report("  plugins.ini is now:\n%.*s\n", (int)o, out);
-    free(out);
-    free(ini);
-    return ok;
-}
 
 // ---------------------------------------------------------------------------
 // Step 2: diagnostics. Lists folders and copies only the files needed to
@@ -633,6 +484,10 @@ static int diagnostics(const char *usb)
     snprintf(dst, sizeof(dst), "%s/goldhen", base);
     report("\n  GoldHEN config:\n");
     copy_matching(GH_DIR, dst, ini, 0, 1, 1024 * 1024);
+    // GoldHEN's own per-game stats (they may hold playtime from before sleepless).
+    snprintf(dst, sizeof(dst), "%s/goldhen/stats", base);
+    report("\n  GoldHEN stats:\n");
+    copy_matching(GH_DIR "/stats", dst, ini, 0, 1, 1024 * 1024);
     snprintf(dst, sizeof(dst), "%s/sleepless", base);
     report("\n  tracker files:\n");
     copy_matching(SL_DIR, dst, NULL, 0, 3, 50LL * 1024 * 1024);
@@ -665,6 +520,104 @@ static int diagnostics(const char *usb)
     return 0;
 }
 
+
+// ---------------------------------------------------------------------------
+// Cleanup of files from test builds 0.01-0.11, which tried GoldHEN's plugin
+// loader and other folders. Only sleepless's own files and lines are removed.
+
+static void cleanup_old_install(void)
+{
+    report("\n== Cleanup of earlier test builds ==\n");
+    size_t len = 0;
+    char *ini = read_text(GH_INI, &len);
+    if (ini && strstr(ini, "sleepless_tracker"))
+    {
+        char *out = malloc(len + 1);
+        size_t o = 0;
+        if (out)
+        {
+            for (char *line = ini; *line;)
+            {
+                char *end = strchr(line, '\n');
+                size_t n = end ? (size_t)(end - line + 1) : strlen(line);
+                int ours = 0;
+                for (size_t i = 0; i + 17 <= n; i++)
+                    if (strncmp(line + i, "sleepless_tracker", 17) == 0)
+                        ours = 1;
+                if (!ours)
+                {
+                    memcpy(out + o, line, n);
+                    o += n;
+                }
+                line += n;
+            }
+            out[o] = '\0';
+            int w = write_text(GH_INI, out, o);
+            report("  removed the tracker line from plugins.ini: %s\n", w == 0 ? "yes" : "NO");
+            free(out);
+        }
+    }
+    free(ini);
+    static const char *old_files[] = {
+        PRX_DST, PRX_SELF, SL_DIR "/first_run_0.09.txt",
+    };
+    for (size_t i = 0; i < sizeof(old_files) / sizeof(old_files[0]); i++)
+        if (file_exists(old_files[i]))
+            report("  removed %s: %s\n", old_files[i], unlink(old_files[i]) == 0 ? "yes" : "NO");
+    if (is_dir(SELF_DIR))
+        report("  removed %s: %s\n", SELF_DIR, rmdir(SELF_DIR) == 0 ? "yes" : "NO");
+}
+
+// ---------------------------------------------------------------------------
+// Sessions cut short by a restart, crash or power loss. The tracker rewrites
+// live/<TITLEID>.txt every 30 seconds; if no tracker is running and such a file
+// is left over, the session ended around its last heartbeat.
+
+#define SL_LIVE_DIR SL_DIR "/live"
+#define SL_LOG      SL_DIR "/sessions.log"
+
+static void recover_sessions(void)
+{
+    DIR *d = opendir(SL_LIVE_DIR);
+    if (!d)
+        return;
+    report("\n== Sessions cut short ==\n");
+    int found = 0;
+    struct dirent *e;
+    while ((e = readdir(d)))
+    {
+        if (!ends_with(e->d_name, ".txt"))
+            continue;
+        char path[300];
+        snprintf(path, sizeof(path), SL_LIVE_DIR "/%s", e->d_name);
+        char *t = read_text(path, NULL);
+        if (!t)
+            continue;
+        // titleid|user|start|last
+        char title[16] = "";
+        unsigned int user = 0;
+        long start = 0, last = 0;
+        if (sscanf(t, "%15[^|]|%x|%ld|%ld", title, &user, &start, &last) == 4 && last >= start && start > 0)
+        {
+            char line[160];
+            // END|unix time|title id|user id|seconds played|how it ended
+            snprintf(line, sizeof(line), "END|%ld|%s|%08x|%ld|recovered\n", last, title, user, last - start);
+            FILE *f = fopen(SL_LOG, "a");
+            if (f)
+            {
+                fputs(line, f);
+                fclose(f);
+            }
+            report("  %s: ended about %ld s after it started (last heartbeat)\n", title, last - start);
+            found++;
+        }
+        free(t);
+        unlink(path);
+    }
+    closedir(d);
+    if (!found)
+        report("  none\n");
+}
 
 // ---------------------------------------------------------------------------
 // Arming: load the tracker into a system process so it can watch games.
@@ -948,17 +901,16 @@ int main(void)
     }
 
     make_dirs(SL_DIR);
-    int plug = install_plugin();
-    if (plug != 0)
-        notify("Tracker install failed. Details are in the USB report.");
-    else
+    cleanup_old_install();
+    if (watcher_age() < 0 || watcher_age() >= 60)
+        recover_sessions();
     {
         int armed = arm_tracker();
         armed_result = armed;
         if (armed == 1)
             notify("sleepless is already tracking since this restart.");
         else if (armed == 0)
-            notify("sleepless is armed and tracking games until the next restart.");
+            notify("sleepless is tracking your games until the next restart.");
         else if (armed == -2)
             notify("Tracker loaded but did not report in. Details are in the USB report.");
         else if (armed == -5)

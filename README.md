@@ -19,9 +19,11 @@ GoldHEN v2.4b18.14), so since test 0.05 sleepless does not rely on it.
 
 When you open the sleepless app it:
 
-1. **Copies the tracker** (`sleepless_tracker.prx`) to `/data/self/sleepless/` (system processes only load code from allowed folders) and to `/data/GoldHEN/plugins/`. It also adds it
-   under `[default]` in `/data/GoldHEN/plugins.ini` for setups where the plugin loader works. The
-   original `plugins.ini` is backed up once to `/data/sleepless/backup/plugins.ini.original`.
+1. **Cleans up after earlier test builds.** Removes the tracker line it once added to
+   `/data/GoldHEN/plugins.ini` and the tracker copies in `/data/GoldHEN/plugins/` and `/data/self/`.
+   GoldHEN's plugin loader never ran on 13.02 with v2.4b18.14, so sleepless no longer uses it.
+   If the console restarted while a game was running, it also closes that session in the log
+   at its last heartbeat.
 2. **Arms the tracker.** The PS4 only loads code into the home screen from trusted places that stay
    mounted, so sleepless copies the tracker to `/system/sleepless/` (like Itemzflow keeps its daemon
    in `/system/vsh/app/ITEM00002`) and sets the system partition back to read-only. It then asks
@@ -38,6 +40,7 @@ In test builds the tracker shows a "sleepless is tracking CUSAxxxxx" notificatio
 starts. It writes:
 
 - `/data/sleepless/sessions.log`: one `START` line per launch and an `END` line when the game closes
+  (`END|…|recovered` when the session was cut short and closed at its last heartbeat)
 - `/data/sleepless/live/<TITLEID>.txt`: a heartbeat updated every 30 seconds, so a session still
   has an end time if the console loses power
 - `/data/sleepless/plugin_trace.log`: a step-by-step debug log
