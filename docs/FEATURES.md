@@ -110,8 +110,18 @@
   3 months, made when sleepless opens), restore the newest backup (your current files are kept first),
   show hidden games, undo merged games, delete one game's history, save diagnostics on start, delete all history.
 - **About:** console name, system software, southbridge, IP address, MAC address, connection (wired or
-  Wi-Fi network), CPU temperature, time since the console started, GoldHEN, sleepless version and what
+  Wi-Fi network), CPU temperature, time since the console started, GoldHEN and its version, sleepless version and what
   was read.
+
+## gowithme.club sync
+
+- Off until you link. *Settings › gowithme.club › Link* shows a six-digit code and a QR code to enter
+  at gowithme.club with your phone.
+- Sends each game session (user, title ID, name, start and end) when sleepless opens and on *Sync
+  now*, so PS4 play sits next to PS5, Switch, Steam and Xbox play on one profile.
+- Optional: GoldHEN's older playtime per game, as the linking user's.
+- Works offline: what was not sent goes next time. The key never goes into diagnostics or backups.
+- Details: [GOWITHME.md](GOWITHME.md).
 
 ## Everywhere
 
@@ -123,6 +133,7 @@
 - **Edits are safe.** The tracker's log is only ever added to. Hides, statuses, merges and deletions are kept
   separately in `edits.txt` and applied when reading.
 - **Settings are saved** and kept between starts.
+- **Your time zone.** Times and dates use the time zone and summer time set on the console.
 - **Diagnostics.** When starting the tracker fails, or when turned on in Settings, a full report goes to a
   USB drive.
 - **Nothing leaves the console.** sleepless never connects to the internet and needs no account.

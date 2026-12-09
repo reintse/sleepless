@@ -6,9 +6,9 @@ FONTS   := $(abspath ../../app/assets/fonts)
 CC      ?= cc
 CFLAGS  += -O2 -Wall -Wextra -Wno-missing-field-initializers -std=c99 -D_DEFAULT_SOURCE \
            -DFONT_DIR=\"$(FONTS)\" $(shell pkg-config --cflags freetype2)
-LDLIBS  += $(shell pkg-config --libs freetype2) -lm
+LDLIBS  += $(shell pkg-config --libs freetype2) -lm -lpthread
 
-SRCS    := preview.c $(wildcard $(UI)/*.c)
+SRCS    := preview.c $(wildcard $(UI)/*.c) ../../app/source/third_party/qrcodegen/qrcodegen.c
 SQLITE  := ../../app/source/third_party/sqlite3.c
 SQLITE_FLAGS := -DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL \
                 -DSQLITE_TEMP_STORE=3 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOCALTIME \

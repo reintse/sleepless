@@ -97,8 +97,8 @@ static void local_iso(long t, char *out, int n)
         snprintf(out, (size_t)n, "%s", "");
         return;
     }
-    time_t tt = (time_t)t;
-    struct tm *lt = localtime(&tt);
+    struct tm ltm;
+    struct tm *lt = sl_plat_local_tm(t, &ltm);
     if (!lt)
     {
         snprintf(out, (size_t)n, "%s", "");
@@ -173,7 +173,8 @@ static int usb_folder(const char *sub, char *folder, int folder_n, char *why, in
         return -1;
     }
     time_t now = time(NULL);
-    struct tm *lt = localtime(&now);
+    struct tm ltm;
+    struct tm *lt = sl_plat_local_tm((long)now, &ltm);
     char date[32];
     if (lt)
         snprintf(date, sizeof(date), "%04d-%02d-%02d", lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday);
@@ -618,7 +619,8 @@ void sl_export_draw(sl_app *a, sl_ui *ui)
     sl_draw_text(c, SL_FONT_SEMIBOLD, 22, 1334, 236, SL_ALIGN_LEFT, SL_C_TEXT, "Files");
     char folder[64];
     time_t now = time(NULL);
-    struct tm *lt = localtime(&now);
+    struct tm ltm;
+    struct tm *lt = sl_plat_local_tm((long)now, &ltm);
     if (lt)
         snprintf(folder, sizeof(folder), "USB/sleepless/%04d-%02d-%02d/", lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday);
     else

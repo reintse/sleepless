@@ -1,4 +1,4 @@
-// sleepless 1.0
+// sleepless 1.02
 //
 // When you open it, it:
 //   1. gets full file access from GoldHEN and tidies up after old test builds,
@@ -28,9 +28,10 @@
 #include "ui_main.h"
 #include "ui/data.h"
 #include "ui/icons.h"
+#include "ui/platform.h"
 #include "ui/store.h"
 
-#define SL_VERSION      "1.0"
+#define SL_VERSION      "1.02"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -368,6 +369,9 @@ static int copy_matching(const char *src, const char *dst, const char **ext_list
     {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
             continue;
+        // The gowithme.club key stays on the console: diagnostics get shared.
+        if (strncmp(e->d_name, "gowithme_key", 12) == 0)
+            continue;
         char from[768], to[768];
         snprintf(from, sizeof(from), "%s/%s", src, e->d_name);
         snprintf(to, sizeof(to), "%s/%s", dst, e->d_name);
@@ -458,7 +462,11 @@ static int diagnostics(const char *usb)
             char src[384];
             snprintf(src, sizeof(src), "/user/home/%s/trophy", e->d_name);
             snprintf(dst, sizeof(dst), "%s/users/%s/trophy", base, e->d_name);
-            copy_matching(src, dst, db, 0, 3, 100LL * 1024 * 1024);
+            // The database, its journals, and each game's own trophy files
+            // (TROPUSR.DAT holds what is unlocked), to compare the two.
+            const char *tro[] = {".db", "-journal", "-wal", "-shm", ".DAT", ".dat", NULL};
+            copy_matching(src, dst, tro, 0, 4, 100LL * 1024 * 1024);
+            list_section("Trophy folder", src, 3);
         }
         closedir(home);
     }
@@ -914,6 +922,15 @@ int main(void)
     if (jb_ret != 0)
     {
         notify("sleepless could not get file access from GoldHEN (error %d). Is GoldHEN running?", jb_ret);
+    }
+
+    {
+        // For Settings, About: the GoldHEN version and the console's time zone.
+        char ghv[48];
+        sl_plat_goldhen_version(ghv, sizeof(ghv));
+        report("GoldHEN version: %s (payload cached: %s)\n", ghv[0] ? ghv : "not found",
+               file_exists("/data/GoldHEN/payloads/goldhen.bin") ? "yes" : "no");
+        report("Time zone offset: %ld minutes\n", sl_plat_utc_offset((long)time(NULL)) / 60);
     }
 
     make_dirs(SL_DIR);

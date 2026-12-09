@@ -9,6 +9,7 @@
 #include "ui/app.h"
 #include "ui/canvas.h"
 #include "ui/font.h"
+#include "ui/platform.h"
 #include "ui/theme.h"
 
 #include <stdio.h>
@@ -72,7 +73,8 @@ static int feed(sl_app *app, sl_ui *ui, sl_input in)
 static int update_clock(sl_app *app)
 {
     time_t now = time(NULL);
-    struct tm *t = localtime(&now);
+    struct tm tm;
+    struct tm *t = sl_plat_local_tm((long)now, &tm);   // the console's time zone
     if (!t || (t->tm_hour == app->hour && t->tm_min == app->minute))
         return 0;
     app->hour = t->tm_hour;
@@ -127,6 +129,7 @@ int sl_ui_run(const char *version)
     int held = -1;              // direction being held (d-pad or left stick), for auto-repeat
     Uint32 next_repeat = 0;
     Uint32 next_clock = 0;
+    Uint32 next_tick = 0;
     int stick_x = 0, stick_y = 0;
 
     for (;;)
@@ -173,6 +176,16 @@ int sl_ui_run(const char *version)
         {
             dirty |= feed(&app, &ui, (sl_input)held);
             next_repeat = now + 110;
+        }
+        // Background work (gowithme.club) that changed what the screen shows.
+        if ((Sint32)(now - next_tick) >= 0)
+        {
+            if (sl_app_tick(&app))
+            {
+                sl_app_draw(&app, &ui);
+                dirty = 1;
+            }
+            next_tick = now + 250;
         }
         if ((Sint32)(now - next_clock) >= 0)
         {

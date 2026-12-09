@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.02 (test)
+
+- **Sync to gowithme.club** (*Settings › gowithme.club*): link the console with a six-digit code or
+  QR code, then your sessions go to your gowithme.club profile each time sleepless opens, next to
+  PS5, Switch, Steam and Xbox play. GoldHEN's older playtime can go too. Off until you link. See
+  [docs/GOWITHME.md](docs/GOWITHME.md).
+- The gowithme.club key is never copied into diagnostics or backups.
+
+## 1.01 (test)
+
+- Times and dates follow the console's own time zone and summer time setting (Settings, Date and
+  Time on the PS4). 1.0 showed UTC, which was hours off for most people.
+- Settings, About shows the GoldHEN version when it can be read from the GoldHEN payload that PPPwn
+  keeps in `/data/GoldHEN/payloads/goldhen.bin`.
+- The diagnostics report lists the GoldHEN version and the time zone offset, and copies each game's
+  trophy files, to find trophies the trophy database leaves out.
+
 ## 1.0
 
 The first public release. Everything from the test builds below, tested on a PS4 with GoldHEN.

@@ -30,9 +30,33 @@ typedef struct
 } sl_sysinfo;
 void sl_plat_sysinfo(sl_sysinfo *out);
 
+// Local time. The PS4's C library does not know the console's time zone,
+// so the offset comes from the system settings (time zone and summer time).
+// Seconds to add to UTC to get local time.
+long sl_plat_utc_offset(long t);
+// Local date and time parts of a unix time (like localtime()). Returns out.
+struct tm;
+struct tm *sl_plat_local_tm(long t, struct tm *out);
+
+// The homebrew enabler's version, "GoldHEN v2.4b18.4", or "" when unknown.
+// Read from the GoldHEN payload that PPPwn caches on the console.
+void sl_plat_goldhen_version(char *out, int n);
+
 // Root of the console's files: "" on the PS4, a folder laid out like the
 // console's on the desktop.
 const char *sl_plat_root(void);
 void sl_plat_set_root(const char *root);
+
+// One plain HTTP exchange: sends the whole request and reads the answer
+// until the server closes the connection (the request says
+// "Connection: close"). Returns the bytes read into resp (NUL-terminated),
+// or SL_NET_ERR_*. Waits up to 10 seconds for each step.
+#include <stddef.h>
+enum { SL_NET_ERR_RESOLVE = -1, SL_NET_ERR_SOCKET = -2, SL_NET_ERR_CONNECT = -3, SL_NET_ERR_SEND = -4, SL_NET_ERR_RECV = -5 };
+int sl_plat_http(const char *host, int port, const char *req, size_t req_len, char *resp, size_t resp_n);
+
+// Something that tells this console apart and never changes (its OpenPSID,
+// as hex), or "". Only ever sent hashed.
+void sl_plat_console_key(char *out, int n);
 
 #endif

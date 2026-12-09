@@ -28,7 +28,10 @@
   Same game listed twice? Merge the duplicates into one.
 - **Uses what your console already knows.** It reads GoldHEN's own play counts (so time played before
   you installed sleepless still counts), the installed games list, your trophy database, saves,
-  RetroArch's runtime logs and your drives. Nothing is sent anywhere.
+  RetroArch's runtime logs and your drives. Nothing is sent anywhere unless you link gowithme.club.
+- **Optional: one profile for all your consoles.** Link [gowithme.club](https://gowithme.club) and
+  your PS4 play shows up next to your PS5, Switch, Steam and Xbox play. See
+  [docs/GOWITHME.md](docs/GOWITHME.md).
 - **Looks good on a TV.** Six tabs, made for the controller:
 
 | | |
@@ -79,7 +82,8 @@ The [user guide](docs/USER_GUIDE.md) walks through every tab and setting.
 
 ## Your data
 
-Everything sleepless writes stays on the console, in `/data/sleepless/`:
+Everything sleepless writes stays on the console, in `/data/sleepless/`. Only if you link
+gowithme.club are your sessions also sent there.
 
 | File | What it holds |
 |---|---|
@@ -87,6 +91,7 @@ Everything sleepless writes stays on the console, in `/data/sleepless/`:
 | `live/` | A heartbeat for each running game, so a session still ends at the right time after a power cut |
 | `settings.txt`, `edits.txt` | Your settings, and changes you made (hidden games, statuses, merged duplicates, deleted sessions) |
 | `titles.txt`, `content_ids.txt`, `covers/` | Names, regions and covers of every game seen, so they stay after an uninstall |
+| `gowithme*.txt` | Only after you link gowithme.club: the console's key (private) and the last sync |
 
 Back these up from **Settings › Data › Back up to USB**, or let sleepless do it daily, weekly, every
 2 weeks, monthly or every 3 months with **Automatic USB backups**. Details are in

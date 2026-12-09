@@ -6,6 +6,8 @@ sleepless itself is under the [MIT license](LICENSE). It includes or uses:
 |---|---|---|
 | [SQLite](https://sqlite.org) 3.55.0 | `app/source/third_party/sqlite3.c`, `sqlite3.h` | Public domain |
 | [stb_image](https://github.com/nothings/stb) 2.34 | `app/source/third_party/stb_image.h` | Public domain or MIT (your choice) |
+| [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) (C) | `app/source/third_party/qrcodegen/` | MIT (Project Nayuki) |
+| `json.h`, `sha256.h` from [gowithme.club's PS5 tracker](https://github.com/gowithme-club/ps5-playtime-tracker) | `app/source/third_party/gowithme/` | MIT (`LICENSE` there) |
 | [Source Sans 3](https://github.com/adobe-fonts/source-sans) | `app/assets/fonts/SourceSans3-*.ttf` | SIL Open Font License 1.1 (`SourceSans3-OFL.md`) |
 | [mononoki](https://github.com/madmalik/mononoki) | `app/assets/fonts/mononoki-*.ttf` | SIL Open Font License 1.1 (`mononoki-OFL.txt`) |
 | [GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) | Downloaded at build time; linked into the tracker | MIT |

@@ -8,6 +8,8 @@
 #include <time.h>
 
 #include "app.h"
+#include "gowithme.h"
+#include "../third_party/qrcodegen/qrcodegen.h"
 #include "chrome.h"
 #include "font.h"
 #include "store.h"
@@ -32,7 +34,7 @@ typedef struct
     int danger;
 } row;
 
-enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD, A_LIST_SYS, A_LIST_TOOLS, A_MERGED };
+enum { A_SCAN = 1, A_BACKUP, A_RESTORE, A_UNHIDE, A_DELETE_ONE, A_DELETE_ALL, A_RELOAD, A_LIST_SYS, A_LIST_TOOLS, A_MERGED, A_GWM_LINK, A_GWM_SYNC, A_GWM_UNLINK };
 
 #define TOG(k, l, d) { R_TOGGLE, l, d, k, NULL, 0 }
 #define SEL(k, l, d) { R_SELECT, l, d, k, NULL, 0 }
@@ -62,20 +64,26 @@ static const char *const *opts_of(int key, int *n)
     }
 }
 
-static const struct { const char *name, *sub; } k_cats[7] = {
+#define CAT_COUNT 8
+#define CAT_GWM   6
+#define CAT_ABOUT 7
+
+static const struct { const char *name, *sub; } k_cats[CAT_COUNT] = {
     { "Tracking", "What counts as play" },
     { "Display", "Names, dates and looks" },
     { "RetroArch", "Playtime from RetroArch" },
     { "Export", "USB export defaults" },
     { "Background tracker", "The part that watches games" },
     { "Data", "Backups and clean-up" },
+    { "gowithme.club", "Sync play to your online profile" },
     { "About", "Console and app info" },
 };
 
 // Text for info rows, rebuilt on every draw.
-static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[64];
+static char g_ip[64], g_mac[32], g_conn[80], g_sb[64], g_temp[24], g_up[48], g_gh[96];
 static char g_tracker[96], g_logs[64], g_since[96], g_read[128], g_hidden[48], g_sys_n[32], g_tool_n[32];
 static char g_backup_desc[128], g_merged_n[32];
+static char g_gwm_status[96], g_gwm_desc[220], g_gwm_gh_desc[160];
 
 #define MERGE_MAX 64
 static char g_mfrom[MERGE_MAX][32], g_minto[MERGE_MAX][32];
@@ -112,13 +120,13 @@ static void fill_info(const sl_app *a)
     int installed = 0;
     for (int i = 0; i < d->game_count; i++)
         installed += d->games[i].where == W_INTERNAL || d->games[i].where == W_EXTERNAL;
-    snprintf(g_read, sizeof(g_read), "%d titles " DOT " %d sessions " DOT " %d trophy sets " DOT " %d users", installed,
-             d->session_count, d->trophy_set_count, d->user_count);
+    snprintf(g_read, sizeof(g_read), "%d titles " DOT " %d sessions " DOT " %d trophy sets " DOT " %d user%s", installed,
+             d->session_count, d->trophy_set_count, d->user_count, d->user_count == 1 ? "" : "s");
     int hidden = 0;
     for (int i = 0; i < d->game_count; i++)
         hidden += d->games[i].hidden;
     snprintf(g_hidden, sizeof(g_hidden), "Show %d", hidden);
-    if (a->set.cat == 6)
+    if (a->set.cat == CAT_ABOUT)
     {
         // Asked fresh only while About is shown: the network can change.
         sl_sysinfo si;
@@ -141,7 +149,9 @@ static void fill_info(const sl_app *a)
         }
         else
             snprintf(g_up, sizeof(g_up), "Unknown");
-        snprintf(g_gh, sizeof(g_gh), "GoldHEN " DOT " %d games with play stats", d->goldhen_titles);
+        char ver[48];
+        sl_plat_goldhen_version(ver, sizeof(ver));
+        snprintf(g_gh, sizeof(g_gh), "%s " DOT " %d games with play stats", ver[0] ? ver : "GoldHEN", d->goldhen_titles);
     }
     int nsys = 0, ntool = 0;
     for (int i = 0; i < d->game_count; i++)
@@ -162,6 +172,38 @@ static void fill_info(const sl_app *a)
     snprintf(g_merged_n, sizeof(g_merged_n), "Undo (%d)", g_merge_n);
     snprintf(g_sys_n, sizeof(g_sys_n), "Edit (%d)", nsys);
     snprintf(g_tool_n, sizeof(g_tool_n), "Edit (%d)", ntool);
+
+    sl_gwm_state gs;
+    sl_gwm_state_get(&gs);
+    if (gs.job == GWM_SYNCING)
+        snprintf(g_gwm_status, sizeof(g_gwm_status), "Syncing...");
+    else if (gs.job == GWM_PAIRING)
+        snprintf(g_gwm_status, sizeof(g_gwm_status), "Linking...");
+    else if (!gs.linked)
+        snprintf(g_gwm_status, sizeof(g_gwm_status), "Not linked");
+    else if (gs.last_sync)
+    {
+        char when[48];
+        sl_date_time_label(gs.last_sync, a->set.s[SS_CLOCK] == 1, when, sizeof(when));
+        snprintf(g_gwm_status, sizeof(g_gwm_status), "Linked " DOT " synced %s", when);
+    }
+    else
+        snprintf(g_gwm_status, sizeof(g_gwm_status), "Linked " DOT " not synced yet");
+    if (gs.message[0])
+        snprintf(g_gwm_desc, sizeof(g_gwm_desc), "%s", gs.message);
+    else if (gs.linked && gs.profile_url[0])
+        snprintf(g_gwm_desc, sizeof(g_gwm_desc), "Profile: %s", gs.profile_url);
+    else if (gs.linked)
+        snprintf(g_gwm_desc, sizeof(g_gwm_desc), "Sessions go to gowithme.club when sleepless opens");
+    else
+        snprintf(g_gwm_desc, sizeof(g_gwm_desc), "Puts your PS4 play next to your PS5, Switch, Steam and Xbox play");
+    char owner[40] = "";
+    uint32_t oid = sl_gwm_owner() ? sl_gwm_owner() : d->initial_user;
+    for (int i = 0; i < d->user_count; i++)
+        if (d->users[i].id == oid)
+            snprintf(owner, sizeof(owner), "%s", d->users[i].name);
+    snprintf(g_gwm_gh_desc, sizeof(g_gwm_gh_desc), "GoldHEN counts all users together; it is sent as %s's",
+             owner[0] ? owner : "the linking user");
 }
 
 static int first_control(const sl_app *a);
@@ -270,8 +312,90 @@ static void draw_merge_panel(sl_app *a, sl_ui *ui)
     sl_w_chip(ui, ID_LIST_CLOSE, 1290, 992, 105, 40, SL_GLYPH_CIRCLE, "Close", 16);
 }
 
+// The gowithme.club link panel: the code, a QR code for phones, and what
+// happens next. The code is asked for on a thread of its own (gowithme.c);
+// this only shows the state.
+static void draw_gwm_panel(sl_app *a, sl_ui *ui)
+{
+    (void)a;
+    sl_canvas *c = ui->c;
+    sl_gwm_state gs;
+    sl_gwm_state_get(&gs);
+    sl_draw_dim(c, SL_RGBA(3, 8, 20, 140));
+    sl_glow_rrect(c, 1260, -100, 800, 1280, 0, 80, SL_RGBA(0, 0, 0, 115));
+    sl_fill_rect(c, 1260, 0, 660, 1080, SL_RGB(11, 23, 48));
+    sl_ui_reset_hits(ui);
+    sl_draw_text(c, SL_FONT_REGULAR, 16, 1300, 48, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "gowithme.club");
+    sl_draw_text(c, SL_FONT_LIGHT, 32, 1300, 78, SL_ALIGN_LEFT, SL_C_TEXT, "Link this PS4");
+    char t[300];
+    float y = 136;
+    if (gs.linked)
+    {
+        sl_draw_text(c, SL_FONT_SEMIBOLD, 26, 1300, y, SL_ALIGN_LEFT, SL_C_TEXT, "Linked!");
+        y += 50;
+        y += 24 * sl_draw_text_wrap(c, SL_FONT_REGULAR, 17, 1300, y, 580, 24, SL_C_TEXT_SOFT,
+                                    gs.job == GWM_SYNCING ? "Your sessions are being sent now. This panel can be closed."
+                                    : gs.message[0]       ? gs.message
+                                                          : "This PS4 is linked to your profile.");
+        y += 20;
+        if (gs.profile_url[0])
+            sl_draw_text_fit(c, SL_FONT_REGULAR, 16, 1300, y, 580, SL_C_TEXT_MUTED, gs.profile_url);
+    }
+    else
+    {
+        snprintf(t, sizeof(t),
+                 "On your phone, scan the QR code, or go to %s and enter the code. Sign in with Google, Telegram or "
+                 "Discord: a free account is made the first time.",
+                 sl_gwm_pair_page());
+        y += 22 * sl_draw_text_wrap(c, SL_FONT_REGULAR, 16, 1300, y, 580, 22, SL_C_TEXT_SOFT, t);
+        y += 26;
+        if (gs.code[0])
+        {
+            snprintf(t, sizeof(t), "%.3s %.3s", gs.code, gs.code + 3);
+            sl_draw_text(c, SL_FONT_SEMIBOLD, 72, 1590, y, SL_ALIGN_CENTER, SL_C_TEXT, t);
+            y += 110;
+            // QR code: https://<page>?code=123456, dark modules on white.
+            static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(6)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(6)];
+            char url[160];
+            snprintf(url, sizeof(url), "https://%s?code=%s", sl_gwm_pair_page(), gs.code);
+            if (qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 6, qrcodegen_Mask_AUTO, true))
+            {
+                int n = qrcodegen_getSize(qr), quiet = 3, box = 330;
+                int m = box / (n + 2 * quiet), size = m * (n + 2 * quiet);
+                int x0 = 1590 - size / 2, y0 = (int)y;
+                sl_fill_rect(c, x0, y0, size, size, SL_RGB(255, 255, 255));
+                for (int yy = 0; yy < n; yy++)
+                    for (int xx = 0; xx < n; xx++)
+                        if (qrcodegen_getModule(qr, xx, yy))
+                            sl_fill_rect(c, x0 + (quiet + xx) * m, y0 + (quiet + yy) * m, m, m, SL_RGB(0, 0, 0));
+                y += size + 24;
+            }
+            long left = gs.code_expires - (long)time(NULL);
+            if (left < 0)
+                left = 0;
+            snprintf(t, sizeof(t), "Waiting for the code " DOT " a new one comes in %ld:%02ld", left / 60, left % 60);
+            sl_draw_text(c, SL_FONT_REGULAR, 16, 1590, y, SL_ALIGN_CENTER, SL_C_TEXT_MUTED, t);
+            y += 40;
+        }
+        else if (gs.job == GWM_PAIRING && !gs.message[0])
+        {
+            sl_draw_text(c, SL_FONT_REGULAR, 18, 1300, y, SL_ALIGN_LEFT, SL_C_TEXT_MUTED, "Asking gowithme.club for a code...");
+            y += 40;
+        }
+        if (gs.message[0])
+            sl_draw_text_wrap(c, SL_FONT_REGULAR, 16, 1300, y, 580, 22, gs.error ? SL_RGB(240, 160, 168) : SL_C_TEXT_SOFT,
+                              gs.message);
+    }
+    sl_w_chip(ui, ID_LIST_CLOSE, 1290, 992, 105, 40, SL_GLYPH_CIRCLE, "Close", 16);
+}
+
 static void draw_list_panel(sl_app *a, sl_ui *ui)
 {
+    if (a->set.list == 4)
+    {
+        draw_gwm_panel(a, ui);
+        return;
+    }
     if (a->set.list == 3)
     {
         draw_merge_panel(a, ui);
@@ -342,6 +466,22 @@ static void draw_list_panel(sl_app *a, sl_ui *ui)
 
 static int list_input(sl_app *a, sl_ui *ui, sl_input in)
 {
+    if (a->set.list == 4)
+    {
+        // Only Close here. Closing while a code is shown stops asking for it.
+        if (in == SL_IN_CIRCLE || in == SL_IN_TRIANGLE || in == SL_IN_CROSS)
+        {
+            sl_gwm_state gs;
+            sl_gwm_state_get(&gs);
+            if (gs.job == GWM_PAIRING)
+                sl_gwm_pair_cancel();
+            a->set.list = 0;
+            ui->focus = first_control(a);
+        }
+        else
+            ui->focus = ID_LIST_CLOSE;
+        return 1;
+    }
     const sl_data *d = sl_data_get();
     int merges = a->set.list == 3;
     int n = merges ? (g_merge_n = sl_store_merges(g_mfrom, g_minto, MERGE_MAX)) : build_cands(a->set.list), f = ui->focus;
@@ -477,6 +617,22 @@ static int rows_of(const sl_app *a, int cat, row *r)
         TOG(ST_DIAG, "Save diagnostics on start", "Copies a report to a USB drive each time sleepless opens"),
         ACT(A_DELETE_ALL, "Delete all history", "Remove all tracked playtime for every user", "Delete all", 1),
     };
+    const row gwm_off[] = {
+        INF("Status", g_gwm_desc, g_gwm_status),
+        ACT(A_GWM_LINK, "Link this PS4", "Shows a code to enter on gowithme.club with your phone", "Link", 0),
+        TOG(ST_GWM_GOLDHEN, "Include GoldHEN's older playtime", g_gwm_gh_desc),
+        INF("What is sent", "Game IDs and names, session times, PS4 user names, console name, firmware, a hashed console ID", ""),
+    };
+    const row gwm_on[] = {
+        INF("Status", g_gwm_desc, g_gwm_status),
+        ACT(A_GWM_SYNC, "Sync now", "Sends the sessions played since the last sync", "Sync", 0),
+        TOG(ST_GWM_AUTO, "Sync when sleepless opens", "Open sleepless after each restart and your profile stays up to date"),
+        TOG(ST_GWM_GOLDHEN, "Include GoldHEN's older playtime", g_gwm_gh_desc),
+        INF("What is sent", "Game IDs and names, session times, PS4 user names, console name, firmware, a hashed console ID", ""),
+        ACT(A_GWM_UNLINK, "Unlink this PS4", "Forgets the key on this console. Remove it on gowithme.club too.", "Unlink", 1),
+    };
+    sl_gwm_state gs;
+    sl_gwm_state_get(&gs);
     const row about[] = {
         INF("Console name", NULL, d->console_name),
         INF("System software", NULL, d->firmware[0] ? d->firmware : "Unknown"),
@@ -499,6 +655,18 @@ static int rows_of(const sl_app *a, int cat, row *r)
     case 3: src = exp; n = 3; break;
     case 4: src = tracker; n = 3; break;
     case 5: src = data; n = 8; break;
+    case CAT_GWM:
+        if (gs.linked)
+        {
+            src = gwm_on;
+            n = 6;
+        }
+        else
+        {
+            src = gwm_off;
+            n = 4;
+        }
+        break;
     default: src = about; n = 10; break;
     }
     memcpy(r, src, sizeof(row) * (size_t)n);
@@ -563,7 +731,7 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
 
     // Categories
     sl_draw_panel(c, 56, 213, 410, 797);
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < CAT_COUNT; i++)
     {
         float y = 228 + 81 * i;
         if (i == a->set.cat)
@@ -649,7 +817,11 @@ void sl_settings_draw(sl_app *a, sl_ui *ui)
     static const sl_glyph lg[] = { SL_GLYPH_CROSS, SL_GLYPH_CIRCLE, SL_GLYPH_OPTIONS };
     static const char *const list_labels[] = { "Add or remove", "Close", "Start" };
     static const char *const merge_labels[] = { "Undo merge", "Close" };
-    if (a->set.list == 3)
+    static const sl_glyph cg[] = { SL_GLYPH_CIRCLE };
+    static const char *const close_labels[] = { "Close" };
+    if (a->set.list == 4)
+        sl_app_hints(c, cg, close_labels, 1);
+    else if (a->set.list == 3)
         sl_app_hints(c, g, merge_labels, 2);
     else if (a->set.list)
         sl_app_hints(c, lg, list_labels, ui->focus >= ID_LIST0 && ui->focus < ID_LIST0 + LIST_VISIBLE ? 3 : 2);
@@ -724,6 +896,31 @@ static void run_action(sl_app *a, sl_ui *ui, const row *w)
         a->set.list_return = ui->focus;
         ui->focus = sl_store_merges(g_mfrom, g_minto, MERGE_MAX) ? ID_LIST0 : ID_LIST_CLOSE;
         break;
+    case A_GWM_LINK:
+    {
+        const sl_data *d = sl_data_get();
+        if (d->demo)
+        {
+            snprintf(a->set.note, sizeof(a->set.note), "Linking works on the PS4 (or with SL_ROOT set in the preview).");
+            break;
+        }
+        sl_gwm_pair_start(d, d->initial_user);
+        a->set.list = 4;
+        a->set.list_scroll = 0;
+        a->set.list_return = ui->focus;
+        ui->focus = ID_LIST_CLOSE;
+        break;
+    }
+    case A_GWM_SYNC:
+        if (sl_gwm_sync(sl_data_get(), a->set.t[ST_GWM_GOLDHEN]) != 0)
+            snprintf(a->set.note, sizeof(a->set.note), "A sync is already running.");
+        break;
+    case A_GWM_UNLINK:
+        sl_confirm_open(a, ui, CONFIRM_GWM_UNLINK, 0, "Unlink this PS4?",
+                        "sleepless stops sending play to gowithme.club and forgets this console's key. What was sent "
+                        "stays on your profile. To remove the console there too, open your gowithme.club settings.",
+                        "Unlink");
+        break;
     case A_DELETE_ONE:
         // Done from the game itself, where the right one is easy to pick.
         a->tab_focus[TAB_SETTINGS] = ui->focus;
@@ -756,6 +953,11 @@ void sl_settings_confirmed(sl_app *a, sl_ui *ui, int action, int arg)
         else
             snprintf(a->set.note, sizeof(a->set.note), "Could not save the change to %s.", sl_store_dir());
     }
+    else if (action == CONFIRM_GWM_UNLINK)
+    {
+        sl_gwm_unlink();
+        ui->focus = first_control(a);
+    }
     else if (action == CONFIRM_RESTORE)
     {
         char why[200];
@@ -787,10 +989,10 @@ int sl_settings_input(sl_app *a, sl_ui *ui, sl_input in)
     int n = rows_of(a, a->set.cat, r);
 
     // Categories: moving picks the category, as in the Library's game list.
-    if (f >= ID_CAT0 && f < ID_CAT0 + 7)
+    if (f >= ID_CAT0 && f < ID_CAT0 + CAT_COUNT)
     {
         int i = f - ID_CAT0;
-        if ((in == SL_IN_UP && i > 0) || (in == SL_IN_DOWN && i < 6))
+        if ((in == SL_IN_UP && i > 0) || (in == SL_IN_DOWN && i < CAT_COUNT - 1))
         {
             a->set.cat = i + (in == SL_IN_DOWN ? 1 : -1);
             a->set.note[0] = 0;

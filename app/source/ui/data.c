@@ -51,17 +51,11 @@ void sl_civil_from_days(long z, int *y, int *m, int *d)
     *y = (int)(yy + (*m <= 2));
 }
 
-// Local time parts without relying on the C library's time zone handling
-// being the same on every platform: localtime() is only used for the offset.
+// Local time parts in the console's own time zone (see sl_plat_local_tm).
 static void local_parts(long t, int *y, int *mo, int *d, int *h, int *mi, int *dow)
 {
-    time_t tt = (time_t)t;
     struct tm lt;
-    struct tm *p = localtime(&tt);
-    if (p)
-        lt = *p;
-    else
-        memset(&lt, 0, sizeof(lt));
+    sl_plat_local_tm(t, &lt);
     *y = lt.tm_year + 1900;
     *mo = lt.tm_mon + 1;
     *d = lt.tm_mday;
@@ -72,11 +66,9 @@ static void local_parts(long t, int *y, int *mo, int *d, int *h, int *mi, int *d
 
 long sl_day_number(long t)
 {
-    time_t tt = (time_t)t;
-    struct tm *lt = localtime(&tt);
-    if (!lt)
-        return t / 86400;
-    return sl_days_from_civil(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday);
+    struct tm lt;
+    sl_plat_local_tm(t, &lt);
+    return sl_days_from_civil(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
 }
 
 static long local_midnight(long t)

@@ -33,7 +33,7 @@ typedef struct
 } sl_menu;
 
 // Settings with on/off switches.
-enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_NOTIFY, ST_DIAG, ST_REGION, ST_TOGGLE_COUNT };
+enum { ST_PER_USER, ST_GOLDHEN, ST_HIDE_SYS, ST_MOTION, ST_RETRO, ST_LOG, ST_ICONS, ST_HIDE_TOOLS, ST_NOTIFY, ST_DIAG, ST_REGION, ST_GWM_AUTO, ST_GWM_GOLDHEN, ST_TOGGLE_COUNT };
 // Settings with a list of choices.
 enum { SS_MIN_LEN, SS_START, SS_CLOCK, SS_WEEK, SS_TARGET, SS_NOTIFY_NAME, SS_AUTO_BACKUP, SS_SELECT_COUNT };
 
@@ -46,6 +46,7 @@ enum
     CONFIRM_DELETE_ALL,
     CONFIRM_RESTORE,
     CONFIRM_MERGE,              // arg: the duplicate's game index, merged into lib.sel
+    CONFIRM_GWM_UNLINK,
 };
 
 typedef struct
@@ -118,15 +119,20 @@ typedef struct
         int scroll;         // rows scrolled up when they don't fit
         int t[ST_TOGGLE_COUNT];
         int s[SS_SELECT_COUNT];
-        int list;           // list being edited: 0 none, 1 system apps, 2 homebrew tools, 3 merged games
+        int list;           // list being edited: 0 none, 1 system apps, 2 homebrew tools, 3 merged games,
+                            // 4 the gowithme.club link panel
         int list_scroll;
         int list_return;    // focus to go back to
     } set;
 } sl_app;
 
 void sl_app_init(sl_app *app, const char *version);
-// Once after sl_app_init when sleepless opens: the automatic USB backup.
+// Once after sl_app_init when sleepless opens: the automatic USB backup and
+// the gowithme.club sync.
 void sl_app_started(sl_app *app);
+// Called a few times a second from the main loop: background work that
+// finished (gowithme.club). Returns 1 when the screen should be drawn again.
+int  sl_app_tick(sl_app *app);
 void sl_app_draw(sl_app *app, sl_ui *ui);
 // Returns 1 if the screen needs to be drawn again.
 int  sl_app_input(sl_app *app, sl_ui *ui, sl_input in);
