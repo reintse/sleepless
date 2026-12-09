@@ -121,12 +121,17 @@ you may need a third-party importer tool, script or Playnite extension.
 | Export | First choice · Include every play session · Folder on the USB drive |
 | Background tracker | Status · How it starts · Read the console again |
 | Data | Back up to USB · Automatic USB backups · Restore from USB · Hidden games · Merged games · Delete one game's history · Save diagnostics on start · Delete all history |
+| gowithme.club | Status · Link this PS4 (code and QR code) · Sync now · Sync when sleepless opens · Include GoldHEN's older playtime · What is sent · Unlink this PS4 |
 | About | Console name · System software · Southbridge · IP address · MAC address · Connection · CPU temperature · Time since the console started · Homebrew enabler · sleepless version |
 
 **The system apps and homebrew tools lists.** Ticked titles are hidden by the matching *Hide* switch
 and left out of exports. sleepless guesses at first: stock apps are system apps, and homebrew such as
 Apollo Save Tool, PS4-Xplorer or Itemzflow are tools. Press Cross on any title to add or remove it.
 When you install a new tool, add it here or with *Type* in the Library.
+
+**gowithme.club.** Press *Link*, then scan the QR code with your phone or type the code at
+gowithme.club/ps5. After that your sessions go to your gowithme.club profile each time sleepless
+opens. See [GOWITHME.md](GOWITHME.md).
 
 **RetroArch.** In RetroArch, turn on *Settings › Saving › Save Runtime Log (Per Core)* so it records
 how long you play each game. sleepless reads those logs.

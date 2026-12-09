@@ -8,6 +8,7 @@
 //   tools/ui_preview/preview out.ppm [button ...]
 //
 // Buttons: up down left right x o tri sq l1 r1 l2 r2 options.
+// "wait" waits a second for background work (the gowithme.club sync).
 //
 // With SL_ROOT set to a folder laid out like the console (user/home/...,
 // system_data/priv/mms/app.db, data/GoldHEN/..., data/sleepless/...), the
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int write_ppm(const sl_canvas *c, const char *path)
 {
@@ -71,7 +73,7 @@ int main(int argc, char **argv)
         sl_data_set_root(getenv("SL_ROOT"));
     static sl_app app;
     static sl_ui ui;
-    sl_app_init(&app, "1.01 (preview)");
+    sl_app_init(&app, "1.02 (preview)");
     sl_app_started(&app);
     if (getenv("SL_LOG"))
         fputs(sl_data_get()->load_log, stderr);
@@ -80,6 +82,13 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc; i++)
     {
         sl_input in;
+        if (strcmp(argv[i], "wait") == 0)
+        {
+            sleep(1);
+            sl_app_tick(&app);
+            sl_app_draw(&app, &ui);
+            continue;
+        }
         if (!parse(argv[i], &in))
         {
             fprintf(stderr, "unknown button %s\n", argv[i]);

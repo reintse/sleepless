@@ -1,4 +1,4 @@
-// sleepless 1.01
+// sleepless 1.02
 //
 // When you open it, it:
 //   1. gets full file access from GoldHEN and tidies up after old test builds,
@@ -31,7 +31,7 @@
 #include "ui/platform.h"
 #include "ui/store.h"
 
-#define SL_VERSION      "1.0"
+#define SL_VERSION      "1.02"
 #define SL_DIR          "/data/sleepless"
 #define SL_BACKUP_DIR   SL_DIR "/backup"
 #define GH_DIR          "/data/GoldHEN"
@@ -368,6 +368,9 @@ static int copy_matching(const char *src, const char *dst, const char **ext_list
     while ((e = readdir(d)) != NULL)
     {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        // The gowithme.club key stays on the console: diagnostics get shared.
+        if (strncmp(e->d_name, "gowithme_key", 12) == 0)
             continue;
         char from[768], to[768];
         snprintf(from, sizeof(from), "%s/%s", src, e->d_name);

@@ -113,6 +113,16 @@
   Wi-Fi network), CPU temperature, time since the console started, GoldHEN and its version, sleepless version and what
   was read.
 
+## gowithme.club sync
+
+- Off until you link. *Settings › gowithme.club › Link* shows a six-digit code and a QR code to enter
+  at gowithme.club with your phone.
+- Sends each game session (user, title ID, name, start and end) when sleepless opens and on *Sync
+  now*, so PS4 play sits next to PS5, Switch, Steam and Xbox play on one profile.
+- Optional: GoldHEN's older playtime per game, as the linking user's.
+- Works offline: what was not sent goes next time. The key never goes into diagnostics or backups.
+- Details: [GOWITHME.md](GOWITHME.md).
+
 ## Everywhere
 
 - **Made for the TV and controller**: one clear highlight, L2/R2 for tabs, Circle to go back, OPTIONS

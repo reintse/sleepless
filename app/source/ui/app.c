@@ -2,6 +2,7 @@
 // routing to the open screen. See app.h.
 
 #include "app.h"
+#include "gowithme.h"
 #include "icons.h"
 #include "chrome.h"
 #include "font.h"
@@ -10,6 +11,7 @@
 #include "theme.h"
 
 #include <stdarg.h>
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -22,9 +24,9 @@ const char *const sl_status_names[SL_STATUS_COUNT] = { "Playing", "Completed", "
 // Saved settings, by name, so new ones can be added without breaking old files.
 static const char *const k_toggle_keys[ST_TOGGLE_COUNT] = {
     "per_user", "goldhen_time", "hide_system_apps", "background_waves", "retroarch", "export_sessions", "game_icons",
-    "hide_homebrew_tools", "notify_on_start", "diagnostics_usb", "show_region",
+    "hide_homebrew_tools", "notify_on_start", "diagnostics_usb", "show_region", "gowithme_auto", "gowithme_goldhen",
 };
-static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1 };
+static const int k_toggle_default[ST_TOGGLE_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 };
 static const char *const k_select_keys[SS_SELECT_COUNT] = {
     "ignore_short", "start_tab", "clock", "week_start", "export_first", "notify_title_id", "auto_backup",
 };
@@ -133,6 +135,10 @@ void sl_app_init(sl_app *app, const char *version)
     }
     apply_options(app);
     const sl_data *d = sl_data_get();
+    // GoldHEN counts every user together, so on a console with several users
+    // its older playtime is not sent to one person's profile unless asked.
+    if (sl_store_setting("gowithme_goldhen", -1) < 0)
+        app->set.t[ST_GWM_GOLDHEN] = d->user_count <= 1;
 
     app->tab = (sl_tab_id)app->set.s[SS_START];
     app->hour = 23;
@@ -172,6 +178,11 @@ static const int k_backup_days[6] = { 0, 1, 7, 14, 30, 91 };
 
 void sl_app_started(sl_app *app)
 {
+    sl_gwm_init();
+    sl_gwm_state gs;
+    sl_gwm_state_get(&gs);
+    if (gs.linked && app->set.t[ST_GWM_AUTO])
+        sl_gwm_sync(sl_data_get(), app->set.t[ST_GWM_GOLDHEN]);
     int every = k_backup_days[app->set.s[SS_AUTO_BACKUP] % 6];
     const sl_data *d = sl_data_get();
     if (!every || d->demo)
@@ -217,6 +228,31 @@ int sl_start_game(sl_app *a, int game)
         return 0;
     }
     return 1;
+}
+
+int sl_app_tick(sl_app *app)
+{
+    int finished = 0, redraw = sl_gwm_tick(&finished);
+    sl_gwm_state gs;
+    if (finished)
+    {
+        sl_gwm_state_get(&gs);
+        if (gs.just_linked && gs.linked && gs.job == GWM_IDLE)
+            // Linked just now: send everything straight away.
+            sl_gwm_sync(sl_data_get(), app->set.t[ST_GWM_GOLDHEN]);
+        else if (gs.message[0] && !(app->tab == TAB_SETTINGS && app->set.list == 4))
+            sl_toast(app, "gowithme.club: %s", gs.message);
+        redraw = 1;
+    }
+    // The link panel counts down the code's minutes and seconds.
+    static long last_second;
+    long now = (long)time(NULL);
+    if (app->tab == TAB_SETTINGS && app->set.list == 4 && now != last_second)
+    {
+        last_second = now;
+        redraw = 1;
+    }
+    return redraw;
 }
 
 void sl_toast(sl_app *app, const char *fmt, ...)
@@ -500,6 +536,7 @@ static void confirmed(sl_app *app, sl_ui *ui)
         break;
     case CONFIRM_DELETE_ALL:
     case CONFIRM_RESTORE:
+    case CONFIRM_GWM_UNLINK:
         sl_settings_confirmed(app, ui, k.action, k.arg);
         break;
     default:
