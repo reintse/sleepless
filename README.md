@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/library.png" alt="The sleepless Library tab" width="860">
+  <a href="https://reintse.github.io/sleepless/demo/"><img src="docs/images/library.png" alt="The sleepless Library tab" width="860"></a>
 </p>
 
 <h1 align="center">sleepless</h1>
@@ -8,6 +8,11 @@
   <b>A playtime tracker and game library for jailbroken PS4 consoles running GoldHEN.</b><br>
   See how long you have played every game, keep that history after a game is uninstalled,<br>
   browse your trophies and storage, and export everything to Backloggd, HowLongToBeat or Playnite.
+</p>
+
+<p align="center">
+  <a href="https://reintse.github.io/sleepless/demo/"><b>▶ Try it in your browser</b></a><br>
+  <sub>The whole 1.00 app with example data: every tab, menu and setting works, with a keyboard, mouse or controller.</sub>
 </p>
 
 <p align="center">

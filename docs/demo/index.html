@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sleepless 1.00 – try it in your browser</title>
+<meta name="description" content="An interactive demo of sleepless, the playtime tracker for jailbroken PS4 consoles. Every tab, menu and setting of version 1.00, with example data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='3' y='14' width='7' height='17' rx='3' fill='%232d5bb0'/%3E%3Crect x='13' y='4' width='7' height='27' rx='3' fill='%234c8dff'/%3E%3Crect x='23' y='10' width='7' height='21' rx='3' fill='%232d5bb0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="https://github.com/reintse/sleepless">
+    <svg width="26" height="26" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="14" width="7" height="17" rx="3" fill="#2d5bb0"/><rect x="13" y="4" width="7" height="27" rx="3" fill="#4c8dff"/><rect x="23" y="10" width="7" height="21" rx="3" fill="#2d5bb0"/></svg>
+    <span class="logo">sleepless</span>
+  </a>
+  <span class="tag">1.00 · interactive demo with example data</span>
+  <nav>
+    <a href="https://github.com/reintse/sleepless">GitHub</a>
+    <a href="https://github.com/reintse/sleepless/releases/latest">Download</a>
+    <a href="https://github.com/reintse/sleepless/blob/main/docs/USER_GUIDE.md">User guide</a>
+  </nav>
+</header>
+
+<main>
+  <div id="frame">
+    <div id="tv">
+      <div id="stage" role="application" aria-label="sleepless on a PS4, simulated">
+        <div id="screen"></div>
+        <div id="notify" aria-live="polite">
+          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="14" width="7" height="17" rx="3" fill="#2d5bb0"/><rect x="13" y="4" width="7" height="27" rx="3" fill="#4c8dff"/><rect x="23" y="10" width="7" height="21" rx="3" fill="#2d5bb0"/></svg>
+          <span class="notify-text"></span>
+        </div>
+        <div id="launch"></div>
+        <div id="loading">Loading sleepless…</div>
+      </div>
+    </div>
+
+    <section class="below">
+      <div class="card">
+        <h2>Controls</h2>
+        <table class="keys">
+          <tr><td><span class="k">↑ ↓ ← →</span></td><td>D-pad: move the highlight</td></tr>
+          <tr><td><span class="k">Enter</span> <span class="k">Space</span></td><td>✕ Cross: select, open, change</td></tr>
+          <tr><td><span class="k">Esc</span> <span class="k">Backspace</span></td><td>○ Circle: back (right click too)</td></tr>
+          <tr><td><span class="k">T</span></td><td>△ Triangle: game options, chart, export</td></tr>
+          <tr><td><span class="k">F</span></td><td>□ Square: change drive in Storage</td></tr>
+          <tr><td><span class="k">Q</span> <span class="k">E</span> <span class="k">Tab</span></td><td>L2 / R2: previous / next tab</td></tr>
+          <tr><td><span class="k">R</span></td><td>R1: list or graph</td></tr>
+          <tr><td><span class="k">O</span></td><td>OPTIONS: start the highlighted game</td></tr>
+        </table>
+        <p class="muted">Or click: the first click highlights a game, a second click opens it. The button hints at the bottom of the screen can be clicked too. A controller works as well (<span id="pad-status">press any button on it</span>).</p>
+        <div class="pad">
+          <button class="ctl" data-press="8">L2</button><button class="ctl" data-press="9">R2</button><button class="ctl" data-press="10">R1</button>
+          <button class="ctl" data-press="6">△</button><button class="ctl" data-press="7">□</button><button class="ctl" data-press="5">○</button><button class="ctl" data-press="4">✕</button><button class="ctl" data-press="11">OPTIONS</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Simulate the console</h2>
+        <label class="row"><input type="checkbox" id="usb"> USB drive plugged in (for Export, Back up and Restore)</label>
+        <p><button class="ctl" id="sim-start">Start a game on the PS4</button> shows the notification the tracker sends, as set in Settings, Tracking.</p>
+        <p><button class="ctl" id="reset">Reset the demo</button> forgets your changes. They are otherwise kept in this browser, like sleepless keeps them on the console.</p>
+        <h2>Exported files</h2>
+        <div id="files"></div>
+      </div>
+      <div class="card">
+        <h2>About this demo</h2>
+        <p>This is sleepless 1.00 as it runs on the PS4, rebuilt for the browser from the app's own layout and logic. The console, its two users, a year of play, trophies and drives are example data. Nothing connects to a PS4.</p>
+        <p>Every tab, menu, filter and setting works. Changes such as hiding, merging or deleting history, and exports and backups, are simulated.</p>
+        <p>The example evening of play ends at 23:12, so the demo's clock starts at 23:15 on today's date. Your edits are kept in this browser until you press Reset demo.</p>
+        <p class="muted">Game covers are the games' PlayStation Store art, loaded from Sony's image server; games without one show their initials, as on the console. sleepless is not affiliated with Sony Interactive Entertainment. "PlayStation" and "PS4" are trademarks of Sony Interactive Entertainment Inc. Game names and art belong to their owners.</p>
+        <p><a href="https://github.com/reintse/sleepless/releases/latest">Get sleepless for your PS4</a></p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script src="app.js"></script>
+<script src="library.js"></script>
+<script src="activity.js"></script>
+<script src="trophies.js"></script>
+<script src="storage.js"></script>
+<script src="export.js"></script>
+<script src="settings.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
