@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="../../releases/latest">Download</a> ·
+  <a href="https://pkg-zone.com/details/SLPL00001">PKG-zone</a> ·
   <a href="docs/USER_GUIDE.md">User guide</a> ·
   <a href="docs/FEATURES.md">All features</a> ·
   <a href="docs/TROUBLESHOOTING.md">Troubleshooting</a> ·
@@ -47,7 +48,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full list.
 
 ## Install
 
-1. Download `sleepless-<version>.pkg` from the [latest release](../../releases/latest).
+1. Download `sleepless-<version>.pkg` from the [latest release](../../releases/latest), or get it
+   from [PKG-zone](https://pkg-zone.com/details/SLPL00001).
 2. Copy it to a USB drive, or send it with your usual package installer, and install it on the PS4.
 3. Open **sleepless** from the home screen.
 

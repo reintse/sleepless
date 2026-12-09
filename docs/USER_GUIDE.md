@@ -5,7 +5,8 @@
 ## 1. Install
 
 1. Jailbreak the PS4 and start GoldHEN as usual.
-2. Download `sleepless-<version>.pkg` from the [releases page](../../../releases/latest).
+2. Download `sleepless-<version>.pkg` from the [releases page](../../../releases/latest),
+   or get it from [PKG-zone](https://pkg-zone.com/details/SLPL00001).
 3. Install it with GoldHEN's Package Installer (or any package installer you use).
 4. Open **sleepless** from the home screen.
 
