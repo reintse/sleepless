@@ -6,7 +6,8 @@
   Time on the PS4). 1.0 showed UTC, which was hours off for most people.
 - Settings, About shows the GoldHEN version when it can be read from the GoldHEN payload that PPPwn
   keeps in `/data/GoldHEN/payloads/goldhen.bin`.
-- The diagnostics report lists the GoldHEN version and the time zone offset.
+- The diagnostics report lists the GoldHEN version and the time zone offset, and copies each game's
+  trophy files, to find trophies the trophy database leaves out.
 
 ## 1.0
 

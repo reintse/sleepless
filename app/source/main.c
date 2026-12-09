@@ -459,7 +459,11 @@ static int diagnostics(const char *usb)
             char src[384];
             snprintf(src, sizeof(src), "/user/home/%s/trophy", e->d_name);
             snprintf(dst, sizeof(dst), "%s/users/%s/trophy", base, e->d_name);
-            copy_matching(src, dst, db, 0, 3, 100LL * 1024 * 1024);
+            // The database, its journals, and each game's own trophy files
+            // (TROPUSR.DAT holds what is unlocked), to compare the two.
+            const char *tro[] = {".db", "-journal", "-wal", "-shm", ".DAT", ".dat", NULL};
+            copy_matching(src, dst, tro, 0, 4, 100LL * 1024 * 1024);
+            list_section("Trophy folder", src, 3);
         }
         closedir(home);
     }
