@@ -31,6 +31,10 @@ const COVERS = {
   CUSA03543: 'https://image.api.playstation.com/gs2-sec/appkgo/prod/CUSA07934_00/1/i_86738fdff2930f7a7b66cb3a5007df894268a86782fa2788679fd23c4341488a/i/icon0.png',
   CUSA05571: 'https://image.api.playstation.com/vulcan/ap/rnd/202211/1412/5YlA3POEEpaAJsUq3eg6U8d6.png',
   CUSA07325: 'https://image.api.playstation.com/vulcan/img/rnd/202009/3000/C14XMwZBi6CYKOacUDf6EzEs.jpg',
+  // Classics have no PS4 store art: these are the box scans RetroArch itself uses (libretro-thumbnails).
+  CUSA09422: 'https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation/master/Named_Boxarts/Spyro%20the%20Dragon%20(USA).png',
+  CUSA10872: 'https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Portable/master/Named_Boxarts/Daxter%20(USA).png',
+  'RA-0000demo': 'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Metroid%20(Japan,%20USA)%20(En,Ja).png',
 };
 
 // Mockup colours for the initials, then a palette picked from the name.
