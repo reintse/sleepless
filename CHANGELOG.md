@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Browser demo: sleepless 1.00 with example data, playable at
+  <https://reintse.github.io/sleepless/demo/> (source in `docs/demo/`). Not part of the PS4 package.
+
 ## 1.0
 
 The first public release. Everything from the test builds below, tested on a PS4 with GoldHEN.

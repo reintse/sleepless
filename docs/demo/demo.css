@@ -1,0 +1,72 @@
+@font-face { font-family: 'Source Sans 3'; font-weight: 300; src: url(fonts/SourceSans3-Light.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'Source Sans 3'; font-weight: 400; src: url(fonts/SourceSans3-Regular.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'Source Sans 3'; font-weight: 600; src: url(fonts/SourceSans3-Semibold.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'Source Sans 3'; font-weight: 700; src: url(fonts/SourceSans3-Bold.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'mononoki'; font-weight: 400; src: url(fonts/mononoki-Regular.woff2) format('woff2'); font-display: block; }
+@font-face { font-family: 'mononoki'; font-weight: 700; src: url(fonts/mononoki-Bold.woff2) format('woff2'); font-display: block; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #040a1a; color: #d5deec; font: 15px/1.45 'Source Sans 3', system-ui, sans-serif; }
+a { color: #9cc4ff; }
+a:hover { color: #cfe1ff; }
+
+header.site { display: flex; align-items: center; gap: 18px; padding: 10px 20px; height: 54px; border-bottom: 1px solid #13244a; }
+header.site .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; color: #d5deec; }
+header.site .logo { font: 700 22px 'mononoki', monospace; }
+header.site .tag { color: #8d9bb3; }
+header.site nav { margin-left: auto; display: flex; gap: 18px; }
+header.site nav a { text-decoration: none; }
+
+main { padding: 8px 12px 40px; }
+#frame { margin: 0 auto; max-width: 100%; }
+#tv { position: relative; width: 100%; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px #1a2b52, 0 20px 60px rgba(0, 0, 0, .5); }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #071027; user-select: none; -webkit-user-select: none; }
+#screen { position: absolute; inset: 0; }
+
+/* Everything on the TV is placed in 1920 x 1080 pixels, like the console draws it. */
+#screen .b, #screen .t { position: absolute; pointer-events: none; }
+#screen .t { white-space: pre; line-height: 1.26; }
+#screen .t.fit { overflow: hidden; text-overflow: ellipsis; }
+#screen .t.wrap { white-space: normal; }
+#screen .clip { position: absolute; overflow: hidden; }
+#screen .focus { border: 3px solid #f0f6ff; box-shadow: 0 0 22px 2px rgba(90, 155, 255, .59), inset 0 0 10px rgba(90, 155, 255, .25); }
+#screen .hit { position: absolute; cursor: pointer; }
+#screen .hint { position: absolute; cursor: pointer; border-radius: 16px; }
+#screen .hint:hover { background: rgba(156, 196, 255, .08); }
+#screen .dim { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#screen .cal { position: absolute; width: 18px; height: 18px; border-radius: 5px; cursor: pointer; }
+#screen .ico { overflow: hidden; display: flex; align-items: center; justify-content: center; }
+#screen .ico img, .launch-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+#notify { position: absolute; left: 56px; top: 40px; display: flex; align-items: center; gap: 16px; padding: 18px 28px 18px 20px; min-width: 520px;
+  background: rgba(20, 28, 46, .96); border: 1px solid #2d4a85; border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+  font: 400 22px 'Source Sans 3'; color: #e6edf8; transform: translateX(-120%); opacity: 0; transition: transform .45s ease, opacity .45s ease; pointer-events: none; z-index: 5; }
+#notify.on { transform: none; opacity: 1; }
+
+#launch { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #000; z-index: 4; cursor: pointer; }
+#launch.on { display: flex; animation: fade .4s ease; }
+.launch-icon { position: relative; width: 240px; height: 240px; border-radius: 28px; overflow: hidden; display: flex; align-items: center; justify-content: center; font: 700 72px 'Source Sans 3'; }
+.launch-name { font: 300 46px 'Source Sans 3'; color: #e6edf8; }
+.launch-note { font: 400 20px/1.5 'Source Sans 3'; color: #8d9bb3; text-align: center; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+#loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 300 40px system-ui, sans-serif; color: #8d9bb3; background: #071027; }
+
+section.below { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.card { background: #0d1a36; border: 1px solid #1a2b52; border-radius: 14px; padding: 14px 18px; }
+.card h2 { margin: 4px 0 8px; font-size: 17px; font-weight: 600; }
+.card p { margin: 8px 0; }
+.muted { color: #8d9bb3; }
+.keys { border-collapse: collapse; }
+.keys td { padding: 2px 10px 2px 0; vertical-align: top; }
+.k { display: inline-block; min-width: 22px; padding: 0 6px; border: 1px solid #3a5694; border-radius: 5px; background: #13244a; font-size: 13px; text-align: center; }
+button.ctl { font: 600 14px 'Source Sans 3', sans-serif; color: #d5deec; background: #13244a; border: 1px solid #23396a; border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+button.ctl:hover { border-color: #9cc4ff; }
+.pad { display: flex; flex-wrap: wrap; gap: 6px; }
+button.file { display: block; margin: 6px 0; font-family: 'mononoki', monospace; font-weight: 400; }
+label.row { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 720px) {
+  header.site { gap: 12px; padding: 10px 12px; }
+  header.site .tag { display: none; }
+  header.site nav { gap: 12px; font-size: 14px; }
+}

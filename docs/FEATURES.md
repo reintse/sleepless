@@ -1,6 +1,6 @@
 # Everything sleepless does
 
-[Back to the README](../README.md)
+[Back to the README](../README.md) · [Try it in your browser](https://reintse.github.io/sleepless/demo/)
 
 ## Tracking
 

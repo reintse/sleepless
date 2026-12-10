@@ -1,6 +1,6 @@
 # User guide
 
-[Back to the README](../README.md) · [All features](FEATURES.md) · [Troubleshooting](TROUBLESHOOTING.md)
+[Back to the README](../README.md) · [All features](FEATURES.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Try it in your browser](https://reintse.github.io/sleepless/demo/)
 
 ## 1. Install
 
